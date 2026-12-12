@@ -319,6 +319,7 @@ class MockUnicorn(UnicornInterface):
         self._t0: Optional[float] = None
         self._served = 0
         self._chunk_start = 0          # absolute index of the next sample to generate
+        self._noise_state = np.zeros(N_CHANNELS)   # AR(1) state, kept across chunks
         self._simulated_battery = 95.0
 
     def open(self) -> None:
@@ -346,13 +347,16 @@ class MockUnicorn(UnicornInterface):
         if delay > 0:
             time.sleep(delay)
 
-        # 1/f Pink-noise baseline for EEG
+        # Red-ish (AR(1), ~1/f²) background EEG.  The filter state must carry
+        # over between chunks: it used to restart at 0 on every 4-sample
+        # chunk, which made the "pink" noise almost white.
         white = self._rng.standard_normal((n_samples, N_CHANNELS)) * self._noise_scale
         eeg_out = np.zeros_like(white)
-        prev = np.zeros(N_CHANNELS)
+        prev = self._noise_state
         for i in range(n_samples):
             eeg_out[i] = white[i] + 0.98 * prev
             prev = eeg_out[i]
+        self._noise_state = prev.copy()
 
         # Inject P300s (pending entries are absolute sample indices of the peak)
         with self._lock:

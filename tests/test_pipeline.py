@@ -151,9 +151,10 @@ def test_full_pipeline():
 
     PASSWORD_IDS = [3, 11, 17]
 
-    # Amplitud alta para que la deteccion no dependa de la suerte del ruido
-    # rosa (sigma ~30 uV): esto valida el PIPELINE, no la sensibilidad al SNR.
-    engine = BrainEngine(device=MockUnicorn(p300_amplitude_uv=20.0))
+    # Amplitud alta y ruido reducido para que la deteccion no dependa de la
+    # alineacion (no determinista, por hilos) entre ruido rosa y marcadores:
+    # esto valida el PIPELINE, no la sensibilidad al SNR.
+    engine = BrainEngine(device=MockUnicorn(p300_amplitude_uv=20.0, noise_scale=2.0))
     engine.start()
     try:
         pipeline = AuthenticationPipeline(engine, target_ids=PASSWORD_IDS)

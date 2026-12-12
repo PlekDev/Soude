@@ -15,7 +15,6 @@ import numpy as np
 import sys
 import os
 from pylsl import StreamInfo, StreamOutlet
-import serial
 
 logger = logging.getLogger(__name__)
 
@@ -190,10 +189,11 @@ class FreeUnicorn(UnicornInterface):
         self.port = port
         self.serial = port
         self.baudrate = baudrate
-        self.device: Optional[serial.Serial] = None
+        self.device = None  # serial.Serial, creado en open()
 
     def open(self) -> None:
         try:
+            import serial  # pyserial: solo necesario para este backend
             self.device = serial.Serial(
                 port=self.port,
                 baudrate=self.baudrate,
@@ -309,8 +309,10 @@ class MockUnicorn(UnicornInterface):
     _P300_WIDTH_SAMPLES   = int(0.10 * SAMPLE_RATE)
     _P300_AMPLITUDE_UV    = 8.0
 
-    def __init__(self, p300_amplitude_uv: float = _P300_AMPLITUDE_UV):
+    def __init__(self, p300_amplitude_uv: float = _P300_AMPLITUDE_UV,
+                 noise_scale: float = 6.0):
         self._amplitude = p300_amplitude_uv
+        self._noise_scale = noise_scale
         self._rng = np.random.default_rng(seed=42)
         self._pending_p300: list[int] = []
         self._lock = threading.Lock()
@@ -337,7 +339,7 @@ class MockUnicorn(UnicornInterface):
             time.sleep(delay)
 
         # 1/f Pink-noise baseline for EEG
-        white = self._rng.standard_normal((n_samples, N_CHANNELS)) * 6.0
+        white = self._rng.standard_normal((n_samples, N_CHANNELS)) * self._noise_scale
         eeg_out = np.zeros_like(white)
         prev = np.zeros(N_CHANNELS)
         for i in range(n_samples):

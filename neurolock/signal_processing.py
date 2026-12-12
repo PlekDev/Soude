@@ -505,8 +505,8 @@ class AuthenticationPipeline:
         b_score = b_thr = None
         if self._template is not None:
             # Identity factor (B), computed over the whole session.  By default
-            # it is ADVISORY (logged, no veto).  In the noise-calibrated
-            # simulation (analysis/decision_simulation.py) the user-specific
+            # it is ADVISORY (logged, no veto).  In the simulation
+            # (analysis/decision_simulation.py) the user-specific
             # K already rejected every informed impostor, so a B veto only
             # added false rejections (8 µV P300: genuine 90 % → 70 %).  Whether
             # B adds protection with real people is what the study must show.

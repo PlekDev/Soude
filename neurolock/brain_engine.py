@@ -314,11 +314,11 @@ class MockUnicorn(UnicornInterface):
     _P300_WIDTH_SAMPLES   = int(3 * _P300_SIGMA_SAMPLES)   # support: ±3σ
     _P300_AMPLITUDE_UV    = 8.0
 
-    # Background noise scale, calibrated on the 50 recorded hackathon sessions:
-    # the pre-stimulus σ of the averaged target−non-target difference
-    # (Cz/Pz/Oz, 15 targets) was 0.73 µV on average; with 1.4 the simulator
-    # gives ≈0.7 µV (6.0, the old value, gives ≈3.0 µV once the AR(1) noise
-    # is continuous).
+    # Background noise scale.  PROVISIONAL ASSUMPTION, not calibrated on
+    # valid data: with 1.4 the pre-stimulus σ of the averaged target−non-target
+    # difference (Cz/Pz/Oz, 15 targets) is ≈0.7 µV and the raw σ ≈7 µV.
+    # (6.0, the old value, gives ≈3.0 µV once the AR(1) noise is continuous.)
+    # Recalibrate with recordings from the new protocol.
     _NOISE_SCALE = 1.4
 
     def __init__(self, p300_amplitude_uv: float = _P300_AMPLITUDE_UV,

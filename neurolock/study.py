@@ -1,6 +1,7 @@
 """
 study.py — protocolo del estudio (docs/ProtocoloSoude.md §4, §6, Anexo C) para
-el experimentador: plan de bloques, estado, validación y hoja de registro.
+el experimentador: plan de bloques, estado y hoja de registro.  No valida ni
+bloquea nada: el experimentador decide qué grabar.
 
     plan        orden aleatorizado de bloques por participante y sesión (§4.4)
                 y condición del bloque de impostor ingenuo (§4.3: atender 3
@@ -9,11 +10,6 @@ el experimentador: plan de bloques, estado, validación y hoja de registro.
                 consulta no vuelve a sortear.
     estado      bloques registrados por tipo (válidos = pasaron la compuerta)
                 y qué bloque toca a continuación.
-    validación  antes de grabar.  Solo bloquea (error) un tipo de bloque que
-                no existe en esa sesión (los datos quedarían mal etiquetados).
-                Lo demás son avisos que se confirman: sesión anterior
-                incompleta o ausente, separación entre sesiones (24 h – 14
-                días), sesión ya completa, orden del plan, fallos de calidad.
     incidencias logs/<sujeto>/S<n>/incidents.csv (malestar, ajustes, pausas…).
 
 plan.json e incidents.csv viven junto a los datos (logs/, fuera de git).
@@ -40,7 +36,6 @@ PROTOCOL: dict[int, dict[str, int]] = {
 }
 MIN_GAP = timedelta(hours=24)
 MAX_GAP = timedelta(days=14)
-MAX_FAILED_BLOCKS = 2        # gate failures in a session before suggesting to reschedule
 N_IMAGES = 20
 
 
@@ -157,78 +152,6 @@ def session_status(root: str | Path, subject: str, session: int) -> SessionStatu
                                   .replace("NONE", ""), d))
     blocks.sort(key=lambda b: b.started_at)
     return SessionStatus(subject, session, blocks)
-
-
-# ── Validación ────────────────────────────────────────────────────────────────
-@dataclass
-class Check:
-    errors: list[str] = field(default_factory=list)
-    warnings: list[str] = field(default_factory=list)
-
-    @property
-    def ok(self) -> bool:
-        return not self.errors
-
-
-def check_new_block(root: str | Path, subject: str, session: int, block_type: str,
-                    now: Optional[datetime] = None) -> Check:
-    """Is recording a ``block_type`` block for (subject, session) now
-    consistent with the protocol?"""
-    now = now or datetime.now(timezone.utc)
-    c = Check()
-    if session not in PROTOCOL:
-        c.errors.append(f"Session must be 1, 2 or 3 (got {session}).")
-        return c
-    if block_type not in PROTOCOL[session]:
-        allowed = " / ".join(PROTOCOL[session])
-        c.errors.append(f"S{session} has no '{block_type}' blocks (protocol: {allowed}).")
-        return c
-
-    st = session_status(root, subject, session)
-    if st.remaining()[block_type] == 0:
-        c.warnings.append(f"S{session} already has the {PROTOCOL[session][block_type]} valid "
-                        f"'{block_type}' block(s) the protocol asks for.")
-    for later in range(session + 1, 4):
-        if session_status(root, subject, later).blocks:
-            c.warnings.append(f"{subject} already has S{later} recorded; S{session} would be "
-                              f"added after it.")
-            break
-
-    if session > 1:
-        prev = session_status(root, subject, session - 1)
-        if not prev.blocks:
-            c.warnings.append(f"{subject} has no S{session - 1}: sessions go in order.")
-        else:
-            if not prev.complete:
-                left = ", ".join(f"{n} {t}" for t, n in prev.remaining().items() if n)
-                msg = f"S{session - 1} is incomplete (missing valid: {left})."
-                c.warnings.append(msg + (" Without a complete enrollment there may be no "
-                                         "template." if session == 2 else ""))
-            last_prev = max(b.started_at for b in prev.blocks)
-            start = st.started_at or now
-            gap = start - last_prev
-            if gap < MIN_GAP:
-                c.warnings.append(f"Only {gap.total_seconds() / 3600:.1f} h since "
-                                  f"S{session - 1} (protocol: at least 24 h, on a different day).")
-            elif gap > MAX_GAP:
-                c.warnings.append(f"{gap.days} days since S{session - 1} (protocol: at most "
-                                  f"14).")
-
-    if st.blocks and now - max(b.started_at for b in st.blocks) > timedelta(hours=12):
-        c.warnings.append(f"S{session} started {st.started_at:%Y-%m-%d %H:%M}; this block "
-                          f"would be on another day.")
-    if st.failed >= MAX_FAILED_BLOCKS:
-        c.warnings.append(f"{st.failed} blocks of S{session} failed the quality gate. "
-                          f"Protocol §6.2: readjust; if it persists, reschedule the session "
-                          f"and record it as a failure to acquire.")
-
-    plan_path = _session_dir(Path(root), subject, session) / "plan.json"
-    if plan_path.exists() and not c.errors:
-        nxt = st.next_block(get_plan(root, subject, session))
-        if nxt and nxt != block_type:
-            c.warnings.append(f"The randomized plan says the next block is '{nxt}', not "
-                              f"'{block_type}' (protocol §4.4).")
-    return c
 
 
 # ── Incidencias ───────────────────────────────────────────────────────────────

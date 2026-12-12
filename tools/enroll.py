@@ -82,17 +82,6 @@ def main() -> int:
         print("ERROR: --targets deben ser 3 IDs distintos entre 0 y 19", file=sys.stderr)
         return 2
 
-    if not args.no_log:
-        from neurolock import study
-        from neurolock.data_logger import LOG_DIR
-        c = study.check_new_block(LOG_DIR, args.subject, args.session, "enrollment")
-        for e in c.errors:
-            print(f"ERROR (protocolo): {e}", file=sys.stderr)
-        for w in c.warnings:
-            print(f"AVISO (desviación del protocolo): {w}")
-        if not c.ok:
-            return 2
-
     serial = "" if args.mock else os.environ.get("UNICORN_SERIAL", "")
     engine = BrainEngine(serial=serial) if serial else BrainEngine(device=MockUnicorn())
     mock = isinstance(engine._device, MockUnicorn)

@@ -5,7 +5,6 @@ tools/study_console.py — consola del experimentador (docs/ProtocoloSoude.md).
     python tools/study_console.py overview                 # avance de todos y ventanas de sesión
     python tools/study_console.py status P001              # sesiones y bloques de P001
     python tools/study_console.py next P001 2              # qué bloque toca (sortea el plan la 1.ª vez)
-    python tools/study_console.py check P001 2 genuine     # ¿se puede grabar este bloque ahora?
     python tools/study_console.py note P001 2 "reajuste de Pz, 2 min de pausa"
     python tools/study_console.py sheet P001 2             # hoja de registro (Anexo C) en Markdown
 
@@ -18,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -36,15 +34,6 @@ def _password_for(subject: str) -> list[int]:
     if not path.exists():
         raise SystemExit(f"ERROR: no template for {subject} at {path} (complete S1 first).")
     return list(load_template(path, key_from_env(), expected_subject=subject).target_ids)
-
-
-def _print_check(c: study.Check) -> None:
-    for e in c.errors:
-        print(f"  ✗ {e}")
-    for w in c.warnings:
-        print(f"  ⚠ {w}")
-    if c.ok and not c.warnings:
-        print("  ✓ consistent with the protocol")
 
 
 def cmd_overview(a) -> int:
@@ -89,16 +78,7 @@ def cmd_next(a) -> int:
     print(f"Next block: {nxt}   (missing valid: {left})")
     if nxt == "impostor_naive":
         print(plan.naive_instruction())
-    print("Check:")
-    _print_check(study.check_new_block(a.logs, a.subject, a.session, nxt))
     return 0
-
-
-def cmd_check(a) -> int:
-    c = study.check_new_block(a.logs, a.subject, a.session, a.block_type,
-                              now=datetime.now(timezone.utc))
-    _print_check(c)
-    return 0 if c.ok else 1
 
 
 def cmd_note(a) -> int:
@@ -119,13 +99,11 @@ def main() -> int:
     ap.add_argument("--logs", type=Path, default=LOG_DIR)
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("overview")
-    for name in ("status", "next", "check", "note", "sheet"):
+    for name in ("status", "next", "note", "sheet"):
         p = sub.add_parser(name)
         p.add_argument("subject")
         if name != "status":
             p.add_argument("session", type=int, choices=(1, 2, 3))
-        if name == "check":
-            p.add_argument("block_type", choices=("enrollment", "genuine", "impostor_naive"))
         if name == "note":
             p.add_argument("text", nargs="+")
     a = ap.parse_args()

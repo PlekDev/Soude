@@ -193,15 +193,13 @@ Samples lost in transmission (device counter jumps) are logged per block (`quali
 ## Study console (experimenter)
 
 ```bash
-python tools/study_console.py overview                 # progress and next-session windows
+python tools/study_console.py overview                 # progress and next-session windows (informative)
 python tools/study_console.py next P001 2              # next block per the randomized plan
 python tools/study_console.py note P001 2 "readjusted Pz"
 python tools/study_console.py sheet P001 2             # session sheet (protocol Annex C)
 ```
 
-The protocol (`neurolock/study.py`) is checked before every block, in the app, `tools/enroll.py` and the console:
-- **only one thing stops the block:** a block type the session does not have (e.g. `genuine` in S1), because its data would be mislabelled;
-- **everything else is a warning** to confirm (in the app) and note as a protocol deviation: a session already complete, sessions out of order or the previous one incomplete, less than 24 h or more than 14 days between sessions, a block out of the randomized order, repeated quality-gate failures.
+Nothing is validated or blocked: the experimenter decides what to record, and the console only reports progress.
 
 Each session's block order and naive-impostor condition (attend 3 other symbols, or none) are drawn once and stored in `logs/<subject>/S<n>/plan.json`; incidents go to `incidents.csv` next to it. The participant sits their own naive-impostor block (protocol §4.3): leave IMPOSTOR empty.
 

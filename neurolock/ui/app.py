@@ -1283,39 +1283,21 @@ class MainWindow(QMainWindow):
                                     "block (protocol), or enter another person's pseudonym.")
                 return None
         session = h.session_spin.value()
-        if not self._protocol_check(subject, session, block):
-            return None
+        if block == "impostor_naive":
+            self._show_naive_instruction(subject, session)
         return {"subject_id": subject, "session_number": session,
                 "block_type": block, "impostor_id": impostor}
 
-    def _protocol_check(self, subject: str, session: int, block: str) -> bool:
-        """Study protocol (neurolock/study.py): only a block type the session
-        does not have stops the block;
-        warnings (protocol deviations) need confirmation.  For the naive-
-        impostor block, shows the planned instruction."""
+    def _show_naive_instruction(self, subject: str, session: int) -> None:
+        """Naive-impostor block: show the planned instruction (attend 3 other
+        symbols, or none; protocol §4.3).  Informative only."""
         from neurolock import study
         from neurolock.data_logger import LOG_DIR
-        c = study.check_new_block(LOG_DIR, subject, session, block)
-        if c.errors:
-            QMessageBox.warning(self, "Study protocol",
-                                "This block cannot be recorded:\n\n• " + "\n• ".join(c.errors))
-            return False
-        if c.warnings:
-            reply = QMessageBox.question(
-                self, "Study protocol",
-                "Protocol deviation:\n\n• " + "\n• ".join(c.warnings) +
-                "\n\nRecord the block anyway? (Note the reason with "
-                "tools/study_console.py note.)",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-            if reply != QMessageBox.StandardButton.Yes:
-                return False
-        if block == "impostor_naive":
-            try:
-                plan = study.get_plan(LOG_DIR, subject, session, self._password_ids)
-                QMessageBox.information(self, "Naive-impostor block", plan.naive_instruction())
-            except ValueError as exc:
-                logger.warning("No session plan: %s", exc)
-        return True
+        try:
+            plan = study.get_plan(LOG_DIR, subject, session, self._password_ids)
+            QMessageBox.information(self, "Naive-impostor block", plan.naive_instruction())
+        except ValueError as exc:
+            logger.warning("No session plan: %s", exc)
 
     def _refresh_template_status(self):
         self._home_screen.set_template_status(
@@ -1379,9 +1361,6 @@ class MainWindow(QMainWindow):
                                 "Use only letters, digits, '-' or '_' in the pseudonym.")
             return
 
-        if not self._protocol_check(subject, self._home_screen.session_spin.value(),
-                                    "enrollment"):
-            return
         self._enroll_state = {"ids": list(selected_ids), "subject": subject,
                               "session_number": self._home_screen.session_spin.value(),
                               "key": key, "blocks": []}

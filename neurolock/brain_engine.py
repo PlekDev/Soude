@@ -550,6 +550,21 @@ class BrainEngine:
         self._markers_lock = threading.Lock()
         self._target_ids: set[int] = set()
 
+        # Optional LSL marker stream for remote ERP monitoring.  Each marker
+        # says whether the image is a password image, so broadcasting it
+        # REVEALS THE PASSWORD to anyone on the network: opt-in only.
+        self._marker_outlet = None
+        if os.environ.get("SOUDE_LSL_MARKERS", "").strip().lower() in ("1", "true", "yes"):
+            try:
+                from neurolock.monitor_core import MARKER_STREAM_NAME, MARKER_STREAM_TYPE
+                self._marker_outlet = StreamOutlet(StreamInfo(
+                    name=MARKER_STREAM_NAME, type=MARKER_STREAM_TYPE, channel_count=1,
+                    nominal_srate=0, channel_format='string', source_id='soude_markers'))
+                logger.warning("SOUDE_LSL_MARKERS=1: stimulus markers (incl. which images "
+                               "are the password) are broadcast on the network.")
+            except Exception as exc:
+                logger.error("Could not create the LSL marker stream: %s", exc)
+
         self._running = False
         self._thread: Optional[threading.Thread] = None
         self._acq_error: Optional[Exception] = None
@@ -640,6 +655,12 @@ class BrainEngine:
         if isinstance(self._device, MockUnicorn) and image_id in self._target_ids:
             self._device.notify_target(at_sample=buf_idx)
 
+        if self._marker_outlet is not None:
+            from pylsl import local_clock
+            from neurolock.monitor_core import encode_marker
+            self._marker_outlet.push_sample(
+                [encode_marker(image_id, image_id in self._target_ids)], local_clock())
+
         logger.debug("Stimulus marked: id=%d  buf=%d  t=%.6f", image_id, buf_idx, ts)
         return marker
 
@@ -654,6 +675,11 @@ class BrainEngine:
             self._target_ids = set(target_ids)
             for m in self._markers:
                 m.is_target = m.image_id in target_ids
+
+    @property
+    def target_ids(self) -> set[int]:
+        with self._markers_lock:
+            return set(self._target_ids)
 
     def get_markers(self) -> list[StimulusMarker]:
         with self._markers_lock:

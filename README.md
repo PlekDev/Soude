@@ -89,6 +89,18 @@ Gel all 8 electrodes, verify impedance in Unicorn Recorder (<10 kΩ), then `pyth
 
 The machine with the licensed dongle runs `python tools/lsl_sender.py` (or the main app — the engine always re-broadcasts as LSL stream `Unicorn_EEG`). The receiving machine sets `UNICORN_SERIAL=LSL` in its `.env` and runs `python run.py` normally.
 
+### Signal Monitor (local or over LSL)
+
+**SIGNAL MONITOR** in the app shows the headset like the Unicorn Suite does: filtered traces with a fixed µV scale, per-channel quality (OK / LINE / NOISY / FLAT), spectrum, and a live **ERP / P300** tab (target vs non-target, Cz/Pz/Oz) built from the stimulus markers while a scan runs.
+
+To watch from a second machine, run the monitor on its own:
+
+```bash
+python -m neurolock.ui.monitor      # SCAN LSL → pick Unicorn_EEG (+ Soude_Markers) → CONNECT
+```
+
+The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine running the scan must also set `SOUDE_LSL_MARKERS=1`. **This broadcasts which images are the password**, so use it only for testing on a trusted network.
+
 ### Environment switches
 
 | Variable | Effect |
@@ -96,6 +108,9 @@ The machine with the licensed dongle runs `python tools/lsl_sender.py` (or the m
 | `UNICORN_SERIAL` | empty = simulator · serial = real headset · `LSL` = network receiver |
 | `UNICORN_SDK_PATH` | folder containing `UnicornPy` (real hardware only) |
 | `SOUDE_DEBUG=1` | faulthandler + Qt debug logging |
+| `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
+| `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min/default 3) |
+| `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
 | `SOUDE_SESSION_TYPE=impostor` | marks the session log as a controlled impostor attempt (for FAR analysis); default `genuine` |
 
 ---

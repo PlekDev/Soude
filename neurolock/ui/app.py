@@ -17,8 +17,6 @@ import time
 from pathlib import Path
 from typing import Optional
 
-import numpy as np
-
 from PyQt6.QtCore import (
     Qt, QTimer, QThread, pyqtSignal, QObject, pyqtSlot, QPropertyAnimation,
     QEasingCurve, QSize,
@@ -30,16 +28,17 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton,
     QVBoxLayout, QHBoxLayout, QStackedWidget, QFrame, QGraphicsDropShadowEffect,
-    QGraphicsOpacityEffect, QGridLayout, QProgressBar, QMessageBox, QSizePolicy,
+    QGraphicsOpacityEffect, QGridLayout, QProgressBar, QMessageBox,
     QInputDialog,
 )
 
-from neurolock.brain_engine import BrainEngine, MockUnicorn, SAMPLE_RATE, N_CHANNELS, CHANNEL_NAMES
+from neurolock.brain_engine import BrainEngine, MockUnicorn, CHANNEL_NAMES
 from neurolock.signal_processing import AuthenticationPipeline, AuthResult, EPOCH_DURATION_S
 from neurolock.stimulus_runner import StimulusRunner, ParadigmConfig
 from neurolock.data_logger import SessionLogger
 from neurolock.signal_quality import ImpedanceChecker
 from neurolock.ui.erp_viewer import ERPViewer
+from neurolock.ui.monitor import SignalMonitorScreen
 
 # Extra crash diagnostics (faulthandler, Qt debug logging) only when requested.
 SOUDE_DEBUG = os.environ.get("SOUDE_DEBUG", "").strip().lower() not in ("", "0", "false")
@@ -443,223 +442,6 @@ class NeuralDivider(QFrame):
         super().__init__(parent)
         self.setFixedHeight(1)
         self.setStyleSheet(f"background: {Colors.BORDER};")
-
-
-# ── Live Signal Visualizer ─────────────────────────────────────────────────────
-
-class LiveSignalVisualizerWidget(QWidget):
-    """
-    Continuously paints the last WINDOW_S seconds of raw EEG directly from the
-    ring buffer.  All 8 Unicorn channels are drawn as stacked lanes, each
-    auto-scaled to ±3σ so spikes on one channel don't crush the others.
-
-    Uses read_from() instead of snapshot() — reads only 1 000 samples (4 s ×
-    250 Hz) per refresh instead of the full 30 000-sample ring buffer, so there
-    is no performance impact on the acquisition thread.
-    """
-
-    CH_NAMES  = CHANNEL_NAMES
-    CH_COLORS = [
-        "#a8e600", "#d4f566", "#f0f0f0", "#8a8a8a",
-        "#7ecb00", "#c0c0c0", "#5a9900", "#e0e0e0",
-    ]
-    WINDOW_S  = 4
-    N_SAMPLES = SAMPLE_RATE * WINDOW_S   # 1 000 samples @ 250 Hz
-
-    def __init__(self, engine: BrainEngine, parent=None):
-        super().__init__(parent)
-        self._engine = engine
-        self._data:   Optional[np.ndarray] = None   # shape (N_SAMPLES, 8)
-
-        self.setMinimumSize(480, 240)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
-        self.setStyleSheet("background: transparent;")
-
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._fetch)
-        self._timer.start(50)   # 20 fps
-
-    # ── Data fetch ────────────────────────────────────────────────────────────
-
-    def _fetch(self) -> None:
-        try:
-            buf   = self._engine.buffer
-            total = buf.total_written
-            n     = self.N_SAMPLES
-            if total < n:
-                return
-            data = buf.read_eeg_from(total - n, n)
-            if data is not None:
-                self._data = data
-                self.update()
-        except Exception as exc:
-            logger.debug("Live visualizer fetch failed: %s", exc)
-
-    def start(self) -> None:
-        self._timer.start(50)
-
-    def stop(self) -> None:
-        self._timer.stop()
-
-    # ── Painting ──────────────────────────────────────────────────────────────
-
-    def paintEvent(self, event):
-        data = self._data
-        if data is None or len(data) == 0:
-            # Draw empty panel while waiting for data
-            painter = QPainter(self)
-            painter.fillRect(0, 0, self.width(), self.height(), QColor(Colors.BG_PANEL))
-            painter.setPen(QPen(QColor(Colors.TEXT_LO)))
-            painter.setFont(QFont("Share Tech Mono", 10))
-            painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Waiting for EEG data…")
-            painter.end()
-            return
-
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        w, h = self.width(), self.height()
-
-        ml        = 38          # left margin for channel labels
-        mr        = 8
-        mt        = 6
-        mb        = 22          # bottom margin for time axis
-        plot_w    = w - ml - mr
-        plot_h    = h - mt - mb
-        ch_h      = plot_h / N_CHANNELS
-        n_samples = len(data)
-
-        # Panel background
-        painter.fillRect(0, 0, w, h, QColor(Colors.BG_PANEL))
-
-        # Outer border
-        border_pen = QPen(QColor(Colors.BORDER))
-        border_pen.setWidth(1)
-        painter.setPen(border_pen)
-        painter.drawRect(ml, mt, plot_w, plot_h)
-
-        font_label = QFont("Share Tech Mono", 8)
-        painter.setFont(font_label)
-
-        for ch in range(N_CHANNELS):
-            y_top    = mt + ch * ch_h
-            y_center = y_top + ch_h / 2
-
-            # Lane separator
-            if ch > 0:
-                sep_pen = QPen(QColor(Colors.BORDER))
-                sep_pen.setWidth(1)
-                painter.setPen(sep_pen)
-                painter.drawLine(ml, int(y_top), ml + plot_w, int(y_top))
-
-            # Channel label (left gutter)
-            painter.setPen(QPen(QColor(self.CH_COLORS[ch])))
-            painter.drawText(2, int(y_center) + 4, self.CH_NAMES[ch])
-
-            # Baseline rule
-            base_pen = QPen(QColor(40, 40, 40, 100))
-            base_pen.setWidth(1)
-            painter.setPen(base_pen)
-            painter.drawLine(ml, int(y_center), ml + plot_w, int(y_center))
-
-            # Signal trace — remove the DC offset first: the real Unicorn sits
-            # at ~200,000 µV baseline and would pin the trace to the lane edge
-            # (the mock is zero-mean, which hid this).
-            signal = data[:, ch] - float(np.mean(data[:, ch]))
-            std    = float(np.std(signal)) or 1.0
-            scale  = (ch_h * 0.42) / (3.0 * std)   # 3-sigma fills ~42 % of lane
-
-            sig_pen = QPen(QColor(self.CH_COLORS[ch]))
-            sig_pen.setWidth(1)
-            painter.setPen(sig_pen)
-
-            for i in range(1, n_samples):
-                x1 = ml + (i - 1) / n_samples * plot_w
-                x2 = ml + i       / n_samples * plot_w
-                y1 = y_center - signal[i - 1] * scale
-                y2 = y_center - signal[i]     * scale
-                # Clamp to this lane's bounds
-                y1 = max(y_top + 1,        min(y_top + ch_h - 1, y1))
-                y2 = max(y_top + 1,        min(y_top + ch_h - 1, y2))
-                painter.drawLine(int(x1), int(y1), int(x2), int(y2))
-
-        # Time-axis ticks: -4s … now
-        painter.setPen(QPen(QColor(Colors.TEXT_LO)))
-        painter.setFont(QFont("Share Tech Mono", 7))
-        for t_s in range(self.WINDOW_S + 1):
-            x = ml + t_s / self.WINDOW_S * plot_w
-            painter.drawLine(int(x), mt + plot_h, int(x), mt + plot_h + 4)
-            lbl = f"-{self.WINDOW_S - t_s}s" if t_s < self.WINDOW_S else "now"
-            painter.drawText(int(x) - 12, mt + plot_h + 16, lbl)
-
-        painter.end()
-
-
-# ── Signal Monitor Screen ──────────────────────────────────────────────────────
-
-class SignalMonitorScreen(QWidget):
-    """
-    Full-screen panel that shows the live raw EEG visualizer.
-    Sits at index 5 in the QStackedWidget.
-    """
-    sig_back = pyqtSignal()
-
-    def __init__(self, engine: BrainEngine, parent=None):
-        super().__init__(parent)
-        self.setStyleSheet(f"background: {Colors.BG_DEEP};")
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(32, 24, 32, 24)
-        layout.setSpacing(12)
-
-        # ── Header ────────────────────────────────────────────────────────────
-        header = QHBoxLayout()
-        title = QLabel("LIVE EEG SIGNAL MONITOR", self)
-        title.setStyleSheet(
-            f"color: {Colors.ACCENT}; font-size: 16px; font-weight: 700; "
-            f"font-family: 'Share Tech Mono', monospace; letter-spacing: 4px;"
-        )
-        shadow = QGraphicsDropShadowEffect(title)
-        shadow.setBlurRadius(20)
-        shadow.setColor(QColor(Colors.ACCENT))
-        shadow.setOffset(0, 0)
-        title.setGraphicsEffect(shadow)
-        header.addWidget(title)
-        header.addStretch()
-
-        self._sample_lbl = QLabel(f"{SAMPLE_RATE} Hz  ·  {N_CHANNELS} ch  ·  4 s window", self)
-        self._sample_lbl.setStyleSheet(
-            f"color: {Colors.TEXT_LO}; font-size: 11px; "
-            f"font-family: 'Share Tech Mono', monospace;"
-        )
-        header.addWidget(self._sample_lbl)
-        layout.addLayout(header)
-        layout.addWidget(NeuralDivider())
-
-        # ── Visualizer ────────────────────────────────────────────────────────
-        self.visualizer = LiveSignalVisualizerWidget(engine, self)
-        layout.addWidget(self.visualizer, stretch=1)
-
-        layout.addWidget(NeuralDivider())
-
-        # ── Footer ────────────────────────────────────────────────────────────
-        footer = QHBoxLayout()
-        hint = QLabel(
-            "Each channel auto-scaled to ±3σ  •  Traces refresh at 20 Hz  •  "
-            "No raw data is written to disk from this view",
-            self,
-        )
-        hint.setStyleSheet(
-            f"color: {Colors.TEXT_LO}; font-size: 10px; "
-            f"font-family: 'Share Tech Mono', monospace;"
-        )
-        footer.addWidget(hint)
-        footer.addStretch()
-
-        btn_back = GlowButton("←  BACK", Colors.ACCENT2)
-        btn_back.setFixedWidth(180)
-        btn_back.clicked.connect(self.sig_back)
-        footer.addWidget(btn_back)
-        layout.addLayout(footer)
 
 
 # ── Stimulus Flash Screen ──────────────────────────────────────────────────────
@@ -1384,11 +1166,11 @@ class MainWindow(QMainWindow):
 
     def _go_home(self):
         # Pause the signal visualizer if it was running to save CPU
-        self._signal_monitor_screen.visualizer.stop()
+        self._signal_monitor_screen.stop()
         self._stack.setCurrentWidget(self._home_screen)
 
     def _go_signal_monitor(self):
-        self._signal_monitor_screen.visualizer.start()
+        self._signal_monitor_screen.start()
         self._stack.setCurrentWidget(self._signal_monitor_screen)
 
     def _go_enrollment(self):
@@ -1645,6 +1427,7 @@ class MainWindow(QMainWindow):
             if thread and thread.isRunning():
                 thread.quit()
                 thread.wait(2000)
+        self._signal_monitor_screen.shutdown()
         self._engine.stop()
         super().closeEvent(event)
 

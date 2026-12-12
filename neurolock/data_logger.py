@@ -83,28 +83,26 @@ class SessionLogger:
         n_total = len(records)
         n_valid = sum(1 for r in records if r.get("valid"))
         n_target = sum(1 for r in records if r.get("valid") and r["is_target"])
-        rejected_ratio = (n_total - n_valid) / n_total if n_total else 1.0
         reasons: dict[str, int] = {}
         for r in records:
             if not r.get("valid"):
                 reasons[r.get("reason") or "unknown"] = reasons.get(r.get("reason") or "unknown", 0) + 1
 
-        verdict, why = "OK", []
-        if result is not None and result.decision == "RETRY":
-            verdict, why = "RETRY", [result.message]
-        elif self.block_type == "enrollment":
-            from neurolock.biometrics import EnrollmentBlock
-            problem = EnrollmentBlock(pipeline.get_epochs_in_order(),
-                                      n_total - n_valid).quality_problem()
-            if problem:
-                verdict, why = "RETRY", [problem]
-
+        # Quality gate (neurolock/quality.py): the same report that decided
+        # RETRY/ABORT live; computed here if the caller did not run it.
+        q = pipeline.quality
+        if q is None:
+            from dataclasses import asdict
+            from neurolock.quality import expected_markers
+            q = pipeline.assess_quality(expected_markers(asdict(paradigm_cfg)))
         quality = {
-            "channels": self._pre_scan_quality(engine, records),
-            "rejected_ratio": round(rejected_ratio, 4),
+            "verdict": q.verdict,
+            "reasons": q.reasons,
+            "channels": q.channels,
+            "sync": q.sync,
+            "rejected_ratio": q.rejected_ratio,
             "rejected_by_reason": reasons,
-            "verdict": verdict,
-            "reasons": why,
+            "pre_scan_channels": self._pre_scan_quality(engine, records),
         }
         if result is None:
             res = {"decision": "NONE", "n_target": n_target,
@@ -144,7 +142,8 @@ class SessionLogger:
 
     @staticmethod
     def _pre_scan_quality(engine, records) -> list[dict]:
-        """Calidad por canal en los segundos previos al primer estímulo."""
+        """Calidad por canal en los segundos previos al primer estímulo
+        (informativa: la compuerta usa las ventanas del propio bloque)."""
         from neurolock.monitor_core import channel_quality
         from neurolock.brain_engine import CHANNEL_NAMES, SAMPLE_RATE
         empty = [{"channel": c, "state": "UNKNOWN", "sigma_uv": None} for c in CHANNEL_NAMES]

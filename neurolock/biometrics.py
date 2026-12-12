@@ -67,6 +67,7 @@ class EnrollmentBlock:
     orden de presentación + cuántas se perdieron por artefacto."""
     epochs: list[tuple[np.ndarray, bool]]
     n_rejected: int = 0
+    gate_problem: str = ""      # quality-gate RETRY/ABORT message (neurolock/quality.py)
 
     @property
     def n_target(self) -> int:
@@ -77,6 +78,8 @@ class EnrollmentBlock:
         return sum(1 for _, t in self.epochs if not t)
 
     def quality_problem(self) -> Optional[str]:
+        if self.gate_problem:
+            return self.gate_problem
         if self.n_target < MIN_BLOCK_EPOCHS:
             return f"{self.n_target} target epochs < {MIN_BLOCK_EPOCHS}"
         if self.n_nontarget < MIN_BLOCK_EPOCHS:

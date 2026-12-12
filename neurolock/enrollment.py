@@ -7,10 +7,12 @@ tools/enroll.py (consola), para que ambos produzcan bloques idénticos.
 from __future__ import annotations
 
 import time
+from dataclasses import asdict
 from typing import Callable, Optional
 
 from neurolock.biometrics import EnrollmentBlock
 from neurolock.brain_engine import BrainEngine
+from neurolock.quality import expected_markers
 from neurolock.signal_processing import AuthenticationPipeline, EPOCH_DURATION_S
 from neurolock.stimulus_runner import ParadigmConfig, StimulusRunner
 
@@ -31,6 +33,7 @@ def run_enrollment_block(
 
     session_logger: SessionLogger con block_type="enrollment"; si se da, el
     bloque se guarda (los datos de S1 son los del análisis del artículo)."""
+    engine.wait_for_signal()
     engine.clear_markers()
     pipeline = AuthenticationPipeline(engine, target_ids=targets)
 
@@ -46,6 +49,8 @@ def run_enrollment_block(
     time.sleep(EPOCH_DURATION_S + 0.1)   # que lleguen las muestras de la última época
 
     stats = pipeline.process_all_markers()
+    q = pipeline.assess_quality(expected_markers(asdict(cfg)))
     if session_logger is not None:
         session_logger.save(pipeline, cfg, engine=engine)
-    return EnrollmentBlock(epochs=pipeline.get_epochs_in_order(), n_rejected=stats["rejected"])
+    return EnrollmentBlock(epochs=pipeline.get_epochs_in_order(), n_rejected=stats["rejected"],
+                           gate_problem="" if q.verdict == "OK" else q.message)

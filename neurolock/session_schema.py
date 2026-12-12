@@ -34,9 +34,9 @@ from typing import Optional
 
 import numpy as np
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2          # 2: quality gate (verdict ABORT, sync, rules)
 BLOCK_TYPES = ("enrollment", "genuine", "impostor_naive")
-DECISIONS = ("ACCEPT", "REJECT", "RETRY", "NONE")      # NONE = enrollment block
+DECISIONS = ("ACCEPT", "REJECT", "RETRY", "ABORT", "NONE")   # NONE = enrollment block
 PSEUDONYM_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,7 +81,13 @@ def processing_params() -> dict:
         "min_epochs_per_class": sp.MIN_EPOCHS,
         "max_rejected_fraction": sp.MAX_REJECTED_FRACTION,
         "baseline_threshold_uv": sp.AUTH_THRESHOLD_UV,
+        "quality_rules": quality_rules(),
     }
+
+
+def quality_rules() -> dict:
+    from neurolock.quality import rules
+    return rules()
 
 
 def paradigm_params(cfg) -> dict:
@@ -149,7 +155,12 @@ def validate(meta: dict) -> None:
         errors.append("enrollment blocks carry no decision (result.decision = 'NONE')")
     if meta["block_type"] != "enrollment" and res.get("decision") == "NONE":
         errors.append("authentication blocks need a decision")
-    for key in ("rejected_ratio", "verdict", "reasons", "channels"):
+    if meta["quality"].get("verdict") not in ("OK", "RETRY", "ABORT"):
+        errors.append("quality.verdict must be OK, RETRY or ABORT")
+    if meta["block_type"] != "enrollment" and meta["quality"].get("verdict") in ("RETRY", "ABORT") \
+            and res.get("decision") != meta["quality"]["verdict"]:
+        errors.append("a block that failed the quality gate cannot carry a decision")
+    for key in ("rejected_ratio", "verdict", "reasons", "channels", "sync", "pre_scan_channels"):
         if key not in meta["quality"]:
             errors.append(f"quality.{key} missing")
     if errors:
@@ -179,7 +190,9 @@ def _records(rows: list[dict], raws: dict[int, np.ndarray]) -> list[dict]:
     for r in rows:
         i = int(r["index"])
         out.append({"image_id": int(r["image_id"]), "is_target": r["is_target"] == "1",
-                    "raw": raws.get(i), "reason": r.get("reject_reason", "")})
+                    "raw": raws.get(i), "reason": r.get("reject_reason", ""),
+                    "buffer_index": float(r["buffer_index"]) if r.get("buffer_index") else np.nan,
+                    "timestamp": float(r["timestamp"]) if r.get("timestamp") else np.nan})
     return out
 
 
@@ -190,8 +203,20 @@ def _check_processing(meta: dict) -> None:
         raise ValueError(f"Session recorded with different processing parameters: {diff}")
 
 
+def reassess(session_dir: str | Path):
+    """Recalcula la compuerta de calidad de una sesión desde sus archivos."""
+    from neurolock.quality import assess, expected_markers
+    from neurolock.signal_processing import AuthenticationPipeline
+    meta, rows, raws = load_session(session_dir)
+    _check_processing(meta)
+    pipe = AuthenticationPipeline(None)
+    pipe.ingest_raw(_records(rows, raws))
+    return assess(pipe.get_records(), expected_markers(meta["paradigm"]))
+
+
 def enrollment_block(session_dir: str | Path):
-    """EnrollmentBlock reconstruido desde una sesión de enrolamiento guardada."""
+    """EnrollmentBlock reconstruido desde una sesión de enrolamiento guardada
+    (un bloque que no pasó la compuerta de calidad no sirve para enrolar)."""
     from neurolock.biometrics import EnrollmentBlock
     from neurolock.signal_processing import AuthenticationPipeline
     meta, rows, raws = load_session(session_dir)
@@ -200,7 +225,10 @@ def enrollment_block(session_dir: str | Path):
     _check_processing(meta)
     pipe = AuthenticationPipeline(None)
     pipe.ingest_raw(_records(rows, raws))
-    return EnrollmentBlock(epochs=pipe.get_epochs_in_order(), n_rejected=pipe._n_rejected)
+    from neurolock.quality import expected_markers
+    q = pipe.assess_quality(expected_markers(meta["paradigm"]))
+    return EnrollmentBlock(epochs=pipe.get_epochs_in_order(), n_rejected=pipe._n_rejected,
+                           gate_problem="" if q.verdict == "OK" else q.message)
 
 
 def reanalyze(session_dir: str | Path, template=None):
@@ -221,4 +249,5 @@ def reanalyze(session_dir: str | Path, template=None):
         sprt_config=SPRTConfig(alpha=dp["sprt_alpha"], beta=dp["sprt_beta"],
                                llr_clip=dp["llr_clip"]))
     pipe.ingest_raw(_records(rows, raws))
-    return pipe.evaluate()
+    from neurolock.quality import expected_markers
+    return pipe.evaluate(expected_markers(meta["paradigm"]))

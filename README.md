@@ -153,6 +153,8 @@ Each block — authentication **and** enrollment — writes `logs/<session_id>/`
 - `epochs.npz` — the **raw** window of every stimulus including the 100 ms pre-stimulus baseline (`raw_<i>`, `pre_samples`)
 - `summary.txt` — human-readable summary
 
+**Quality gate** (`neurolock/quality.py`, same rules live, in enrollment and offline): before any decision every block gets `OK`, `RETRY` (transient: > 50 % epochs rejected or < 5 valid epochs per class — the participant tries again) or `ABORT` (setup: a flat or persistently noisy channel, marker–sample misalignment > 20 ms, sampling rate off by > 1 %, missing stimuli — the experimenter fixes it). RETRY/ABORT carry no decision and count toward the failure-to-acquire rate; the report (per-channel σ, sync residual and estimated rate) goes into `session.json`, and `reassess(dir)` recomputes it. The 20 ms sync tolerance is provisional until the timing is measured with the headset (§5.4); a constant display→EEG latency needs a photodiode and is not detected here.
+
 The experimenter sets subject, session and block type on the home screen (`impostor_naive` attempts use the *claimed* subject, i.e. the template being attacked); `tools/enroll.py --session N` logs enrollment blocks. A session reanalyses from those files alone:
 
 ```python

@@ -701,6 +701,19 @@ class BrainEngine:
         with self._markers_lock:
             return list(self._markers)
 
+    def wait_for_signal(self, seconds: float = 2.0, timeout: float = 10.0) -> bool:
+        """Block until at least ``seconds`` of EEG are in the buffer, so the
+        first stimulus has samples (and a pre-stimulus baseline) to align to.
+        Returns False on timeout (no signal: the quality gate will ABORT)."""
+        need = int(seconds * SAMPLE_RATE)
+        deadline = time.monotonic() + timeout
+        while self._buffer.total_written < need:
+            if time.monotonic() > deadline:
+                logger.warning("No EEG signal after %.0f s", timeout)
+                return False
+            time.sleep(0.05)
+        return True
+
     def clear_markers(self) -> None:
         with self._markers_lock:
             self._markers.clear()

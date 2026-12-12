@@ -154,6 +154,7 @@ ACCEPT = "ACCEPT"
 REJECT = "REJECT"
 CONTINUE = "CONTINUE"
 RETRY = "RETRY"
+ABORT = "ABORT"      # quality gate: setup problem, the experimenter must fix it
 
 
 @dataclass

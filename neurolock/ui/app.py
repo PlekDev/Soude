@@ -325,6 +325,7 @@ class ParadigmWorker(QObject):
 
     def run(self) -> None:
         try:
+            self._engine.wait_for_signal()
             self._runner.run_sync()
         except Exception as exc:
             # Sin esto, una excepción escaparía del slot de Qt (abort/cuelgue
@@ -343,7 +344,9 @@ class ParadigmWorker(QObject):
     def _on_complete(self, events) -> None:
         # Wait for the last epoch's post-stimulus data to arrive in the buffer
         time.sleep(EPOCH_DURATION_S + 0.1)
-        result = self._pipeline.evaluate()
+        from dataclasses import asdict
+        from neurolock.quality import expected_markers
+        result = self._pipeline.evaluate(expected_markers(asdict(self._cfg)))
         # Re-stamp is_target on all markers now that the full sequence is done.
         # (set_targets was called at __init__ before any markers existed.)
         self._engine.set_targets(self._password_ids)
@@ -613,11 +616,14 @@ class ResultScreen(QWidget):
     @staticmethod
     def _format_details(r: AuthResult) -> str:
         """Every number behind the decision, so a result can be judged."""
-        if r.decision == "RETRY":
-            # No decision was made: the metrics would be zeros, show the cause.
+        if r.decision in ("RETRY", "ABORT"):
+            # No decision was made (quality gate): show the cause.
+            advice = ("The participant can try again." if r.decision == "RETRY" else
+                      "Experimenter: fix the setup (electrode / connection / timing) "
+                      "before the next attempt.")
             return (f"No decision — {r.message}\n\n"
                     f"Epochs: {r.n_target} target / {r.n_nontarget} non-target clean, "
-                    f"{r.n_rejected} rejected\n\nCheck electrode contact and try again.")
+                    f"{r.n_rejected} rejected\n\n{advice}")
         method = {"baseline": "amplitude rule (no template)",
                   "sprt": "knowledge score (SPRT)",
                   "sprt+template": "knowledge (SPRT) + identity template (veto)",
@@ -658,10 +664,10 @@ class ResultScreen(QWidget):
                 f"font-size: 64px; font-weight: 700; color: {Colors.DANGER}; "
                 f"font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif;"
             )
-            # RETRY = calidad insuficiente: no es un rechazo, no se decidió.
-            self._title.setText("RETRY — SIGNAL QUALITY"
-                                if getattr(result, "decision", "") == "RETRY"
-                                else "ACCESS DENIED")
+            # RETRY/ABORT = compuerta de calidad: no es un rechazo, no se decidió.
+            self._title.setText({"RETRY": "RETRY — SIGNAL QUALITY",
+                                 "ABORT": "ABORTED — CHECK SETUP"}
+                                .get(result.decision, "ACCESS DENIED"))
             self._title.setStyleSheet(
                 f"font-size: 32px; font-weight: 700; color: {Colors.DANGER}; "
                 f"font-family: 'Exo 2', 'Segoe UI', sans-serif; letter-spacing: 4px;"

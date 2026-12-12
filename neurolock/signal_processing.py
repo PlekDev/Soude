@@ -20,8 +20,12 @@ from neurolock.brain_engine import (
     BrainEngine,
     StimulusMarker,
 )
+from neurolock.quality import (
+    MAX_REJECTED_FRACTION, MIN_EPOCHS_PER_CLASS as MIN_EPOCHS,  # noqa: F401 (re-export)
+    OK as QUALITY_OK, assess as assess_quality,
+)
 from neurolock.decision import (
-    ACCEPT, REJECT, RETRY,
+    ACCEPT, REJECT, RETRY,  # noqa: F401 (RETRY re-exported)
     EpochClassifier, SPRTConfig, run_sprt,
 )
 
@@ -44,12 +48,8 @@ P300_OFFSET    = int(P300_OFFSET_S * SAMPLE_RATE)
 # and ≈ 3–8 µV for a genuine cognitive P300.
 AUTH_THRESHOLD_UV = 1.5    # µV — a genuine P300 mean should comfortably exceed this.
 
-# Minimum required epochs per class for reliable averaging
-MIN_EPOCHS = 5             # Need at least 5 clean epochs per class for a reliable average
-
-# Quality policy: if more than this fraction of epochs is lost (artifact or
-# unavailable), the session is not trustworthy → RETRY instead of a decision.
-MAX_REJECTED_FRACTION = 0.5
+# Minimum epochs per class (MIN_EPOCHS) and the maximum rejected fraction
+# are quality-gate rules: defined in neurolock/quality.py, re-exported here.
 
 @dataclass
 class AuthResult:
@@ -317,6 +317,7 @@ class AuthenticationPipeline:
         self._n_rejected = 0
         # One record per marker, in order: what the session log stores.
         self._records: list[dict] = []
+        self.quality = None          # QualityReport of the last evaluation
         # B veto policy is fixed per pipeline (and logged) so a reanalysis
         # reproduces it; None = SOUDE_B_VETO environment variable.
         if b_veto is None:
@@ -353,6 +354,8 @@ class AuthenticationPipeline:
         for marker in self._engine.get_markers():
             raw, reason = self._extractor.read_raw(marker)
             records.append({"marker": marker, "image_id": marker.image_id,
+                            "buffer_index": marker.buffer_index,
+                            "timestamp": marker.timestamp,
                             "is_target": marker.image_id in self._target_ids,
                             "raw": raw, "reason": reason})
         self.ingest_raw(records)
@@ -367,6 +370,10 @@ class AuthenticationPipeline:
         rejected = 0
         for rec in records:
             rec = dict(rec)
+            m = rec.get("marker")
+            if m is not None:
+                rec.setdefault("buffer_index", m.buffer_index)
+                rec.setdefault("timestamp", m.timestamp)
             epoch = None
             if rec.get("raw") is not None:
                 epoch, reason = EpochExtractor.process_raw(rec["raw"])
@@ -392,56 +399,28 @@ class AuthenticationPipeline:
                 "n_target": self._averager.n_target,
                 "n_nontarget": self._averager.n_nontarget}
 
-    def evaluate(self) -> AuthResult:
+    def evaluate(self, expected_markers: Optional[int] = None) -> AuthResult:
         """
         Run full pipeline and return authentication decision.
+        expected_markers: stimuli the paradigm should have produced (a
+        missing stimulus is an ABORT); None skips that check.
         """
-        stats = self.process_all_markers()
+        self.process_all_markers()
 
-        if self._averager.n_target < MIN_EPOCHS:
+        # Quality gate (neurolock/quality.py): ABORT (setup problem) or RETRY
+        # (transient) → no decision is made on this block.
+        q = self.assess_quality(expected_markers)
+        if q.verdict != QUALITY_OK:
+            logger.info("Quality gate: %s", q.message)
             return AuthResult(
                 granted=False,
                 target_peak_uv=0.0,
                 nontarget_peak_uv=0.0,
                 snr_db=-999.0,
-                message=(
-                    f"Insufficient target epochs: "
-                    f"{self._averager.n_target}/{MIN_EPOCHS} required."
-                ),
+                message=q.message,
                 n_target=self._averager.n_target,
                 n_nontarget=self._averager.n_nontarget,
-                decision=RETRY,
-                n_rejected=self._n_rejected,
-            )
-        if self._averager.n_nontarget < MIN_EPOCHS:
-            return AuthResult(
-                granted=False,
-                target_peak_uv=0.0,
-                nontarget_peak_uv=0.0,
-                snr_db=-999.0,
-                message=(
-                    f"Insufficient non-target epochs: "
-                    f"{self._averager.n_nontarget}/{MIN_EPOCHS} required."
-                ),
-                n_target=self._averager.n_target,
-                n_nontarget=self._averager.n_nontarget,
-                decision=RETRY,
-                n_rejected=self._n_rejected,
-            )
-        n_total = stats["accepted"] + stats["rejected"]
-        if n_total and stats["rejected"] / n_total > MAX_REJECTED_FRACTION:
-            return AuthResult(
-                granted=False,
-                target_peak_uv=0.0,
-                nontarget_peak_uv=0.0,
-                snr_db=-999.0,
-                message=(
-                    f"RETRY — signal quality too low: {stats['rejected']}/{n_total} "
-                    f"epochs rejected (max {MAX_REJECTED_FRACTION:.0%})."
-                ),
-                n_target=self._averager.n_target,
-                n_nontarget=self._averager.n_nontarget,
-                decision=RETRY,
+                decision=q.verdict,
                 n_rejected=self._n_rejected,
             )
 
@@ -579,6 +558,12 @@ class AuthenticationPipeline:
             b_score=b_score,
             b_threshold=b_thr,
         )
+
+    def assess_quality(self, expected_markers: Optional[int] = None):
+        """Run the quality gate on the processed markers; kept in
+        ``self.quality`` for the session log."""
+        self.quality = assess_quality(self._records, expected_markers)
+        return self.quality
 
     def get_records(self) -> list[dict]:
         """Per-marker records of the last evaluation (raw window, validity,

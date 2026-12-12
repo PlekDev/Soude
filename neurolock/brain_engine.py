@@ -318,6 +318,7 @@ class MockUnicorn(UnicornInterface):
         self._lock = threading.Lock()
         self._t0: Optional[float] = None
         self._served = 0
+        self._chunk_start = 0          # absolute index of the next sample to generate
         self._simulated_battery = 95.0
 
     def open(self) -> None:
@@ -326,9 +327,16 @@ class MockUnicorn(UnicornInterface):
     def close(self) -> None:
         logger.info("MockUnicorn closed.")
 
-    def notify_target(self) -> None:
+    def notify_target(self, at_sample: Optional[int] = None) -> None:
+        """Schedule a P300 peaking _P300_LATENCY_SAMPLES after the stimulus.
+
+        at_sample: absolute sample index of the stimulus (the marker's
+        buffer_index, as BrainEngine.mark_stimulus passes it).  Without it the
+        stimulus is taken to be the next sample to be generated.
+        """
         with self._lock:
-            self._pending_p300.append(self._P300_LATENCY_SAMPLES)
+            onset = self._chunk_start if at_sample is None else at_sample
+            self._pending_p300.append(onset + self._P300_LATENCY_SAMPLES)
 
     def get_data(self, n_samples: int) -> UnicornDataPacket:
         if self._t0 is None:
@@ -346,21 +354,22 @@ class MockUnicorn(UnicornInterface):
             eeg_out[i] = white[i] + 0.98 * prev
             prev = eeg_out[i]
 
-        # Inject P300 for pending targets
+        # Inject P300s (pending entries are absolute sample indices of the peak)
         with self._lock:
+            start = self._chunk_start
             still_pending = []
-            for remaining in self._pending_p300:
+            for peak in self._pending_p300:
                 for s in range(n_samples):
-                    dist = abs(s - remaining)
+                    dist = abs(start + s - peak)
                     if dist < self._P300_WIDTH_SAMPLES:
                         sigma = self._P300_WIDTH_SAMPLES / 2.5
                         amp = self._amplitude * np.exp(-0.5 * (dist / sigma) ** 2)
                         for ch in P300_CHANNELS:
                             eeg_out[s, ch] += amp
-                new_remaining = remaining - n_samples
-                if new_remaining > -self._P300_WIDTH_SAMPLES:
-                    still_pending.append(new_remaining)
+                if peak - (start + n_samples) > -self._P300_WIDTH_SAMPLES:
+                    still_pending.append(peak)
             self._pending_p300 = still_pending
+            self._chunk_start = start + n_samples
 
         # Synthetic Accelerometer (gravity on Z ~1.0g + small tremor)
         accel = np.zeros((n_samples, 3), dtype=np.float64)
@@ -539,6 +548,7 @@ class BrainEngine:
         self._buffer = RingBuffer()
         self._markers: list[StimulusMarker] = []
         self._markers_lock = threading.Lock()
+        self._target_ids: set[int] = set()
 
         self._running = False
         self._thread: Optional[threading.Thread] = None
@@ -624,19 +634,26 @@ class BrainEngine:
         with self._markers_lock:
             self._markers.append(marker)
 
+        # Simulator: inject the P300 aligned to this exact stimulus.  The
+        # buffer index equals the mock's absolute sample count (the buffer is
+        # written only by the acquisition loop, starting at 0).
+        if isinstance(self._device, MockUnicorn) and image_id in self._target_ids:
+            self._device.notify_target(at_sample=buf_idx)
+
         logger.debug("Stimulus marked: id=%d  buf=%d  t=%.6f", image_id, buf_idx, ts)
         return marker
 
     def set_targets(self, target_ids: list[int]) -> None:
+        """Label existing markers and remember the targets for new ones.
+
+        (Before, the simulator was notified here for every target marker at
+        once — after the sequence had ended — so in the app all P300s were
+        injected together at the end instead of after each stimulus.)
+        """
         with self._markers_lock:
+            self._target_ids = set(target_ids)
             for m in self._markers:
                 m.is_target = m.image_id in target_ids
-
-        if isinstance(self._device, MockUnicorn):
-            with self._markers_lock:
-                for m in self._markers:
-                    if m.is_target:
-                        self._device.notify_target()
 
     def get_markers(self) -> list[StimulusMarker]:
         with self._markers_lock:

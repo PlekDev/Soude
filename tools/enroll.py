@@ -36,20 +36,18 @@ from neurolock.stimulus_runner import ParadigmConfig, StimulusRunner  # noqa: E4
 IMAGE_COUNT = 20
 
 
-def run_block(engine: BrainEngine, targets: list[int], mock: bool, verbose: bool) -> EnrollmentBlock:
+def run_block(engine: BrainEngine, targets: list[int], verbose: bool) -> EnrollmentBlock:
     engine.clear_markers()
     pipeline = AuthenticationPipeline(engine, target_ids=targets)
 
     def on_show(image_id: int, is_target: bool) -> None:
-        # MockUnicorn inyecta el P300 alineado al estímulo solo si se le avisa.
-        if mock and is_target:
-            engine._device.notify_target()
+        # Con el simulador, BrainEngine.mark_stimulus inyecta el P300 alineado.
         if verbose:
             print(f"  img {image_id:02d}", end="\r", flush=True)
 
     runner = StimulusRunner(engine, ParadigmConfig(total_images=IMAGE_COUNT, n_targets=len(targets)))
     runner.set_password_ids(targets)
-    runner.set_callbacks(on_show=on_show, on_blank=lambda: None, on_complete=lambda ev: None)
+    runner.set_callbacks(on_show=on_show, on_blank=lambda: None, on_complete=lambda _events: None)
     runner.run_sync()
     time.sleep(EPOCH_DURATION_S + 0.1)   # que lleguen las muestras de la última época
 
@@ -101,7 +99,7 @@ def main() -> int:
             if not mock:
                 input(f"Bloque {i + 1}/{args.blocks}: pulsa Enter cuando el participante esté listo…")
             print(f"Bloque {i + 1}/{args.blocks} en curso…")
-            block = run_block(engine, args.targets, mock, verbose=not mock)
+            block = run_block(engine, args.targets, verbose=not mock)
             problem = block.quality_problem()
             print(f"  épocas limpias: {block.n_target} target / {block.n_nontarget} non-target, "
                   f"{block.n_rejected} rechazadas" + (f"  → DESCARTADO: {problem}" if problem else ""))

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
+import pytest
 
 logging.basicConfig(
     level=logging.INFO,
@@ -146,6 +147,38 @@ def test_mock_unicorn_p300():
     mock.close()
 
 
+def test_mock_p300_aligned_to_marker():
+    """The simulated P300 must peak 300 ms after its own marker, and labelling
+    markers afterwards (what the app does at the end) must not inject more."""
+    section("3b - MockUnicorn P300 aligned to markers")
+    engine = BrainEngine(device=MockUnicorn(p300_amplitude_uv=10.0, noise_scale=0.0))
+    engine.start()
+    try:
+        engine.set_targets([5])
+        time.sleep(0.3)
+        nontarget = engine.mark_stimulus(9)
+        time.sleep(0.6)
+        target = engine.mark_stimulus(5)
+        time.sleep(1.0)
+
+        ep_t = engine.buffer.read_eeg_from(target.buffer_index, EPOCH_SAMPLES)
+        ep_nt = engine.buffer.read_eeg_from(nontarget.buffer_index, int(0.5 * SAMPLE_RATE))
+        cz = P300_CHANNELS[0]
+        assert int(np.argmax(ep_t[:, cz])) == int(0.30 * SAMPLE_RATE)
+        assert ep_t[:, cz].max() == pytest.approx(10.0, rel=1e-6)
+        assert np.abs(ep_nt).max() < 1e-9          # no P300 for the non-target
+        ok("P300 peaks exactly 300 ms after the target marker")
+
+        end_before = engine.buffer.total_written
+        engine.set_targets([5])                    # app relabels after the run
+        time.sleep(0.6)
+        tail = engine.buffer.read_eeg_from(end_before, engine.buffer.total_written - end_before)
+        assert np.abs(tail).max() < 1e-9
+        ok("Relabelling markers afterwards injects nothing")
+    finally:
+        engine.stop()
+
+
 def test_full_pipeline():
     section("4 - Full Authentication Pipeline (Mock)")
 
@@ -162,9 +195,9 @@ def test_full_pipeline():
         completed_event = [False]
 
         def on_show(image_id: int, is_target: bool):
-            # Notify mock when a target is shown so P300 is injected
-            if is_target and isinstance(engine._device, MockUnicorn):
-                engine._device.notify_target()
+            # Nada que hacer: BrainEngine.mark_stimulus avisa al simulador
+            # (mismo camino que la app).
+            pass
 
         def on_complete(events):
             completed_event[0] = True

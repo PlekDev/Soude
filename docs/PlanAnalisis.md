@@ -166,7 +166,9 @@ Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 
 
 ### 9.5. Tolerancias de la compuerta
 
-Confirmar los 20 ms y el 1 % con la medición de sincronía, y los 5 epochs por clase y los 50 µV con la primera sesión técnica con el casco (sin participantes del estudio).
+Confirmar los 20 ms y el 1 % con la medición de sincronía (`tools/measure_sync.py`: modo de tiempos y modo VEP), y los 5 epochs por clase y los 50 µV con la primera sesión técnica con el casco (sin participantes del estudio).
+
+En el simulador, solo el bloque de lectura de 4 muestras (16 ms) ya produce una desviación máxima de alineación de unos 11 ms. El Bluetooth real añadirá jitter, así que la tolerancia de 20 ms podría quedar justa y abortar bloques válidos. Si la medición lo confirma, hay dos opciones: ampliar la tolerancia, o asignar a cada marcador la muestra estimada por el reloj de llegadas en lugar del total recibido, lo que elimina la cuantización del bloque.
 
 ### 9.6. Ruido del simulador
 

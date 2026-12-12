@@ -189,6 +189,11 @@ class EpochExtractor:
         if raw is None:
             logger.warning("Epoch id=%d unavailable (buffer overrun).", marker.image_id)
             return None, "buffer_overrun"
+        lost = getattr(self._engine, "lost_samples_in", None)
+        if lost is not None and lost(start_index, marker.buffer_index + EPOCH_SAMPLES):
+            # samples missing inside the window: the waveform is compressed
+            logger.warning("Epoch id=%d rejected: samples lost in transmission.", marker.image_id)
+            return None, "lost_samples"
         return raw, ""
 
     @staticmethod

@@ -178,6 +178,17 @@ reanalyze("logs/<id>", template=tpl)                           # K and B
 
 ---
 
+## Sync measurement (technical session)
+
+```bash
+python tools/measure_sync.py                    # timing, no person needed (headset on, or --mock)
+python tools/measure_sync.py --vep --fullscreen # flash VEP with a team member wearing the headset
+```
+
+Timing mode checks the stimulus schedule, mark → paint delay, each marker's alignment with the sample clock (estimated from packet arrivals), the effective rate and samples lost in transmission (Unicorn counter), against the quality-gate tolerances. VEP mode measures the whole chain (display + transmission + marker assignment) against the occipital flash response (~100 ms). With `--mock --vep --vep-window 0.25 0.5` it validates the analysis on the simulator's injected P300 (≈350 ms). Not measured: monitor input lag (needs a photodiode) and a constant transmission latency. Output: `logs/sync/<date>_<mode>/`.
+
+Samples lost in transmission (device counter jumps) are logged per block (`quality.lost_samples` in `session.json`); epochs whose window contains a gap are rejected (`lost_samples`). The counter is read with UnicornPy and in the simulator; the direct-serial and LSL sources do not provide it.
+
 ## Study console (experimenter)
 
 ```bash

@@ -5,6 +5,7 @@ Sub-team 1 (Hardware/API) owns this file.
 """
 
 import threading
+from collections import deque
 import time
 import struct
 import logging
@@ -69,11 +70,15 @@ class UnicornDataPacket:
         accelerometer: Array (n_samples, 3) en g (X, Y, Z).
         gyroscope:     Array (n_samples, 3) en deg/s (X, Y, Z).
         battery:       Array (n_samples,) porcentaje [0.0, 100.0].
+        counter:       Array (n_samples,) contador de muestras del dispositivo,
+                       o None si la fuente no lo da.  Un salto > 1 = muestras
+                       perdidas en la transmisión (no viaja por LSL).
     """
     eeg: np.ndarray
     accelerometer: np.ndarray
     gyroscope: np.ndarray
     battery: np.ndarray
+    counter: Optional[np.ndarray] = None
 
     def to_matrix(self) -> np.ndarray:
         """Serializa a array 2D shape (n_samples, 15) para red (LSL) o almacenamiento plano."""
@@ -172,6 +177,7 @@ class RealUnicorn(UnicornInterface):
             accelerometer=arr[:, 8:11].astype(np.float64),
             gyroscope=arr[:, 11:14].astype(np.float64),
             battery=arr[:, 14].astype(np.float64),
+            counter=arr[:, 15].astype(np.int64),
         )
 
 # ── Real Device With FREEAPI (Direct Serial) ──────────────────────────────────
@@ -333,6 +339,15 @@ class MockUnicorn(UnicornInterface):
         self._chunk_start = 0          # absolute index of the next sample to generate
         self._noise_state = np.zeros(N_CHANNELS)   # AR(1) state, kept across chunks
         self._simulated_battery = 95.0
+        self._counter_next = 1             # device sample counter
+        self._pending_loss = 0
+
+    def schedule_loss(self, n_samples: int) -> None:
+        """Test hook: the next chunk's counter jumps by ``n_samples``, as if
+        that many samples were lost in transmission (the signal itself stays
+        continuous, so marker alignment in the simulator is unaffected)."""
+        with self._lock:
+            self._pending_loss += int(n_samples)
 
     def open(self) -> None:
         logger.info("MockUnicorn opened (simulation mode).")
@@ -399,11 +414,18 @@ class MockUnicorn(UnicornInterface):
         self._simulated_battery = max(0.0, self._simulated_battery - 0.0001 * n_samples)
         battery = np.full(n_samples, self._simulated_battery, dtype=np.float64)
 
+        with self._lock:
+            self._counter_next += self._pending_loss
+            self._pending_loss = 0
+            counter = np.arange(self._counter_next, self._counter_next + n_samples, dtype=np.int64)
+            self._counter_next += n_samples
+
         return UnicornDataPacket(
             eeg=eeg_out,
             accelerometer=accel,
             gyroscope=gyro,
             battery=battery,
+            counter=counter,
         )
 
 # ── LSL Network Receiver ──────────────────────────────────────────────────────
@@ -585,6 +607,46 @@ class BrainEngine:
         self._thread: Optional[threading.Thread] = None
         self._acq_error: Optional[Exception] = None
 
+        # Transmission diagnostics: sample-counter gaps (buffer index of the
+        # first sample after the gap, samples lost) and packet arrival times
+        # (perf_counter, total samples written) for tools/measure_sync.py.
+        self._diag_lock = threading.Lock()
+        self._gaps: list[tuple[int, int]] = []
+        self._last_counter: Optional[int] = None
+        self._arrivals: deque = deque(maxlen=60 * 60 * SAMPLE_RATE // GETDATA_BLOCK)
+
+    def _record_packet(self, packet: "UnicornDataPacket", first_index: int) -> None:
+        now = time.perf_counter()
+        with self._diag_lock:
+            self._arrivals.append((now, first_index + len(packet.eeg)))
+            if packet.counter is None or len(packet.counter) == 0:
+                return
+            c = np.asarray(packet.counter, dtype=np.int64)
+            prev = np.r_[self._last_counter if self._last_counter is not None else c[0] - 1,
+                         c[:-1]]
+            for i in np.nonzero(c - prev > 1)[0]:
+                lost = int(c[i] - prev[i] - 1)
+                self._gaps.append((first_index + int(i), lost))
+                logger.warning("%d sample(s) lost in transmission before buffer index %d",
+                               lost, first_index + int(i))
+            self._last_counter = int(c[-1])
+
+    def lost_samples_in(self, start: int, end: int) -> int:
+        """Samples lost inside the buffer window [start, end) (a gap at index
+        i lies between samples i−1 and i)."""
+        with self._diag_lock:
+            return sum(n for i, n in self._gaps if start < i < end)
+
+    @property
+    def lost_samples(self) -> int:
+        with self._diag_lock:
+            return sum(n for _, n in self._gaps)
+
+    def arrivals(self) -> list[tuple[float, int]]:
+        """(perf_counter at packet arrival, total samples written after it)."""
+        with self._diag_lock:
+            return list(self._arrivals)
+
     def start(self) -> None:
         self._device.open()
         self._running = True
@@ -636,7 +698,9 @@ class BrainEngine:
                 packet: UnicornDataPacket = self._device.get_data(GETDATA_BLOCK)
                 
                 # Almacena en el búfer circular
+                first = self._buffer.total_written
                 self._buffer.write_packet(packet)
+                self._record_packet(packet, first)
 
                 # Transmite por LSL
                 if outlet is not None:

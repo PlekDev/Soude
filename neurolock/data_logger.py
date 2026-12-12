@@ -142,6 +142,7 @@ class SessionLogger:
             "rejected_ratio": q.rejected_ratio,
             "rejected_by_reason": reasons,
             "pre_scan_channels": self._pre_scan_quality(engine, records),
+            "lost_samples": self._lost_samples(engine, records),
         }
         if result is None:
             res = {"decision": "NONE", "n_target": n_target,
@@ -182,6 +183,19 @@ class SessionLogger:
             "quality": quality,
             "result": res,
         }
+
+    @staticmethod
+    def _lost_samples(engine, records) -> Optional[int]:
+        """Samples lost in transmission during the block (device counter);
+        None if the source has no counter."""
+        if engine is None or not records or "marker" not in records[0]:
+            return None
+        from neurolock.signal_processing import BASELINE_SAMPLES, EPOCH_SAMPLES
+        lost = getattr(engine, "lost_samples_in", None)
+        if lost is None:
+            return None
+        return int(lost(records[0]["marker"].buffer_index - BASELINE_SAMPLES,
+                        records[-1]["marker"].buffer_index + EPOCH_SAMPLES))
 
     @staticmethod
     def _pre_scan_quality(engine, records) -> list[dict]:

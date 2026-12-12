@@ -305,12 +305,24 @@ class FreeUnicorn(UnicornInterface):
 class MockUnicorn(UnicornInterface):
     """Generates synthetic EEG + kinematics + battery with P300 injection capabilities."""
 
-    _P300_LATENCY_SAMPLES = int(0.30 * SAMPLE_RATE)
-    _P300_WIDTH_SAMPLES   = int(0.10 * SAMPLE_RATE)
+    # Realistic P300 shape: broad positive wave peaking ~350 ms, σ 60 ms
+    # (visible ~200–550 ms).  The old σ 40 ms bump at 300 ms was so narrow
+    # that 1–10 Hz filtering turned it biphasic and the 250–500 ms window
+    # mean kept only ~20 % of its peak.
+    _P300_LATENCY_SAMPLES = int(0.35 * SAMPLE_RATE)
+    _P300_SIGMA_SAMPLES   = 0.06 * SAMPLE_RATE
+    _P300_WIDTH_SAMPLES   = int(3 * _P300_SIGMA_SAMPLES)   # support: ±3σ
     _P300_AMPLITUDE_UV    = 8.0
 
+    # Background noise scale, calibrated on the 50 recorded hackathon sessions:
+    # the pre-stimulus σ of the averaged target−non-target difference
+    # (Cz/Pz/Oz, 15 targets) was 0.73 µV on average; with 1.4 the simulator
+    # gives ≈0.7 µV (6.0, the old value, gives ≈3.0 µV once the AR(1) noise
+    # is continuous).
+    _NOISE_SCALE = 1.4
+
     def __init__(self, p300_amplitude_uv: float = _P300_AMPLITUDE_UV,
-                 noise_scale: float = 6.0):
+                 noise_scale: float = _NOISE_SCALE):
         self._amplitude = p300_amplitude_uv
         self._noise_scale = noise_scale
         self._rng = np.random.default_rng(seed=42)
@@ -366,7 +378,7 @@ class MockUnicorn(UnicornInterface):
                 for s in range(n_samples):
                     dist = abs(start + s - peak)
                     if dist < self._P300_WIDTH_SAMPLES:
-                        sigma = self._P300_WIDTH_SAMPLES / 2.5
+                        sigma = self._P300_SIGMA_SAMPLES
                         amp = self._amplitude * np.exp(-0.5 * (dist / sigma) ** 2)
                         for ch in P300_CHANNELS:
                             eeg_out[s, ch] += amp

@@ -148,7 +148,7 @@ def test_mock_unicorn_p300():
 
 
 def test_mock_p300_aligned_to_marker():
-    """The simulated P300 must peak 300 ms after its own marker, and labelling
+    """The simulated P300 must peak at its latency after its own marker, and labelling
     markers afterwards (what the app does at the end) must not inject more."""
     section("3b - MockUnicorn P300 aligned to markers")
     engine = BrainEngine(device=MockUnicorn(p300_amplitude_uv=10.0, noise_scale=0.0))
@@ -164,10 +164,10 @@ def test_mock_p300_aligned_to_marker():
         ep_t = engine.buffer.read_eeg_from(target.buffer_index, EPOCH_SAMPLES)
         ep_nt = engine.buffer.read_eeg_from(nontarget.buffer_index, int(0.5 * SAMPLE_RATE))
         cz = P300_CHANNELS[0]
-        assert int(np.argmax(ep_t[:, cz])) == int(0.30 * SAMPLE_RATE)
+        assert int(np.argmax(ep_t[:, cz])) == MockUnicorn._P300_LATENCY_SAMPLES
         assert ep_t[:, cz].max() == pytest.approx(10.0, rel=1e-6)
         assert np.abs(ep_nt).max() < 1e-9          # no P300 for the non-target
-        ok("P300 peaks exactly 300 ms after the target marker")
+        ok("P300 peaks exactly at its latency after the target marker")
 
         end_before = engine.buffer.total_written
         engine.set_targets([5])                    # app relabels after the run

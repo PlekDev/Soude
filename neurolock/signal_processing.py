@@ -505,11 +505,12 @@ class AuthenticationPipeline:
         b_score = b_thr = None
         if self._template is not None:
             # Identity factor (B), computed over the whole session.  By default
-            # it is ADVISORY (logged, no veto): with realistic simulated noise
-            # its enrollment-only threshold came out at 0 in most enrollments
-            # and it accepted ~35 % of naive impostors and ~55 % of informed
-            # ones (analysis/decision_simulation.py).  SOUDE_B_VETO=1 makes it
-            # a veto again (K must accept AND B ≥ threshold).
+            # it is ADVISORY (logged, no veto).  In the noise-calibrated
+            # simulation (analysis/decision_simulation.py) the user-specific
+            # K already rejected every informed impostor, so a B veto only
+            # added false rejections (8 µV P300: genuine 90 % → 70 %).  Whether
+            # B adds protection with real people is what the study must show.
+            # SOUDE_B_VETO=1 makes it a veto (K must accept AND B ≥ threshold).
             from neurolock.biometrics import compare, difference_wave
             b_score = compare(difference_wave(self._ordered), self._template.diff_template)
             b_thr = self._template.b_threshold

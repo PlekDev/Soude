@@ -34,6 +34,7 @@ from neurolock.signal_processing import (
 
 SOA = int(0.575 * SAMPLE_RATE)
 TARGETS = [3, 11, 17]
+SIGMA_S = MockUnicorn._P300_SIGMA_SAMPLES / SAMPLE_RATE   # same P300 width as the simulator
 USERS = {
     "A": dict(lat=0.33, topo=np.array([.2, .3, 1, .3, .9, .4, .6, .4])),
     "B": dict(lat=0.42, topo=np.array([.5, .4, .6, .4, 1, .6, .9, .6])),
@@ -51,7 +52,7 @@ def block(user, amp, seed):
     eeg = np.concatenate([m.get_data(4).eeg for _ in range(n // 4 + 1)])[:n]
     t = np.arange(EPOCH_SAMPLES)
     if user is not None:
-        bump = amp * np.exp(-0.5 * ((t - user["lat"] * SAMPLE_RATE) / (0.04 * SAMPLE_RATE)) ** 2)
+        bump = amp * np.exp(-0.5 * ((t - user["lat"] * SAMPLE_RATE) / (SIGMA_S * SAMPLE_RATE)) ** 2)
         for i, is_t in enumerate(order):
             if is_t:
                 s = BASELINE_SAMPLES + i * SOA

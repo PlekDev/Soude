@@ -83,8 +83,8 @@ def test_end_to_end_simulated_cohort(tmp_path):
     assert m["FTA"] == 0.0 and res["simulated"]
     import csv
     t1 = [r for r in csv.DictReader(open(out / "attempts.csv")) if r["kind"] == "T1"]
-    ids = {p["subject_id"] for p in truth["participants"]}
-    assert all(r["attacker"] in ids and r["attacker"] != r["claimed"] for r in t1)
+    # protocol §4.3: the participant sits their own naive-impostor block
+    assert t1 and all(r["attacker"] == "" for r in t1)
     # the amplitude rule cannot tell an informed impostor from the owner: same blocks
     assert res["roc"]["baseline/T2"]["auc"] == pytest.approx(0.5)
     # templates only from S1: each used its 4 enrollment blocks (protocol)

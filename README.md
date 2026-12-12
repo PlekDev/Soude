@@ -238,13 +238,13 @@ Built at the **Br41n.IO Hackathon** by team **SOUDE**:
 
 - [Aaron Emmanuel Hernández Rodriguez](https://github.com/AaronHero03)
 - [Angel Landin Lopez](https://github.com/AngelLandin)
-- [Victor Velázquez](https://github.com/Victor-123321)
-- [Andrés Guzmán](https://github.com/andyys27)
-- [Emiliano Montalvo](https://github.com/EmiMon-456)
-- [Diego Huitron](https://github.com/Huitr0n)
-- [Osvaldo Franco](https://github.com/Osva-Franco)
-- [Emiliano Galván](https://github.com/Soy3miliano)
-- [DiegoLizarraga](https://github.com/DiegoLizarraga)
+- [Victor André Velázquez Salcido](https://github.com/Victor-123321)
+- [Andrés Guzmán Pérez](https://github.com/andyys27)
+- [Jesús Emiliano Hernández Montalvo](https://github.com/EmiMon-456)
+- [Diego Huitron Padilla](https://github.com/Huitr0n)
+- [Osvaldo Daniel Franco Palafox](https://github.com/Osva-Franco)
+- [Aldo Emiliano Galván Gómez](https://github.com/Soy3miliano)
+- [Diego Martín Lizárraga Sánchez](https://github.com/DiegoLizarraga)
 - Kimberly Chihiro Camarillo Paredes
 
 ---

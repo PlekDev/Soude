@@ -15,9 +15,9 @@ varía un poco entre sesiones.  Se sigue el protocolo del estudio:
 
 Contraseña COMÚN para todos (como en el estudio): la sesión genuina de un
 participante puntuada contra la plantilla de otro es un intento T2.  El
-impostor ingenuo es otro participante simulado que no conoce la contraseña;
-como en el protocolo (§4.3) atiende 3 símbolos distintos a la contraseña o
-ninguno en particular (mitad y mitad).  Una fracción de bloques sale defectuosa
+bloque de impostor ingenuo lo hace el MISMO participante (protocolo §4.3):
+atiende 3 símbolos distintos a la contraseña o ninguno en particular (mitad y
+mitad).  Una fracción de bloques sale defectuosa
 (canal suelto, ráfagas de ruido, marcadores desplazados) para ejercitar la
 compuerta de calidad.
 
@@ -235,17 +235,15 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
                                 "genuine", clock, template)
                     log.append(f"{p.subject_id} S{s_num} genuine: {r.decision}")
                 else:
-                    # impostor ingenuo: otra persona, no conoce la contraseña;
-                    # atiende 3 símbolos que no son la contraseña, o ninguno
-                    other = people[(k + 1 + int(rng.integers(n - 1))) % n] if n > 1 else p
+                    # impostor ingenuo (protocolo §4.3): el mismo participante,
+                    # misma sesión, atiende 3 símbolos que no son la contraseña
+                    # o ninguno
                     guess = (list(rng.choice([i for i in range(N_IMAGES) if i not in PASSWORD],
                                              3, replace=False)) if rng.random() < 0.5 else [])
-                    _, r = save(simulate_block(rng, other, session_state(rng, other), guess,
-                                               defect()),
-                                p, s_num, "impostor_naive", clock, template,
-                                impostor_id=other.subject_id if other is not p else None)
-                    log.append(f"{p.subject_id} S{s_num} impostor_naive ({other.subject_id}, "
-                               f"{'guess' if guess else 'none'}): {r.decision}")
+                    _, r = save(simulate_block(rng, p, st, guess, defect()),
+                                p, s_num, "impostor_naive", clock, template)
+                    log.append(f"{p.subject_id} S{s_num} impostor_naive "
+                               f"({'guess' if guess else 'none'}): {r.decision}")
                 clock += timedelta(minutes=2)
         if verbose:
             print(f"{p.subject_id}: template {'OK' if template else 'FAILED'}", flush=True)

@@ -178,6 +178,21 @@ reanalyze("logs/<id>", template=tpl)                           # K and B
 
 ---
 
+## Study console (experimenter)
+
+```bash
+python tools/study_console.py overview                 # progress and next-session windows
+python tools/study_console.py next P001 2              # next block per the randomized plan
+python tools/study_console.py note P001 2 "readjusted Pz"
+python tools/study_console.py sheet P001 2             # session sheet (protocol Annex C)
+```
+
+The protocol (`neurolock/study.py`) is checked before every block, in the app, `tools/enroll.py` and the console:
+- **errors stop the block:** wrong block type for the session, a session already complete, sessions out of order, enrollment incomplete before S2, less than 24 h since the previous session;
+- **warnings ask for confirmation** and are protocol deviations to note: more than 14 days between sessions, a block out of the randomized order, repeated quality-gate failures.
+
+Each session's block order and naive-impostor condition (attend 3 other symbols, or none) are drawn once and stored in `logs/<subject>/S<n>/plan.json`; incidents go to `incidents.csv` next to it. The participant sits their own naive-impostor block (protocol §4.3): leave IMPOSTOR empty.
+
 ## Evaluation
 
 ```bash

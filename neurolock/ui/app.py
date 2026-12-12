@@ -947,18 +947,19 @@ class HomeScreen(QWidget):
                 self.session_spin = widget
             else:
                 widget.addItems(["genuine", "impostor_naive"])
-                widget.setToolTip("genuine = the enrolled participant · impostor_naive = "
-                                  "someone who does not know the password")
+                widget.setToolTip("genuine = attend the password · impostor_naive = attend 3 "
+                                  "other symbols or none (protocol §4.3)")
                 self.block_combo = widget
         lbl = QLabel("IMPOSTOR", self)
         lbl.setStyleSheet(lbl_style)
         self.impostor_edit = QLineEdit(self)
-        self.impostor_edit.setPlaceholderText("who sits the block")
+        self.impostor_edit.setPlaceholderText("empty = participant")
         self.impostor_edit.setMaxLength(32)
         self.impostor_edit.setFixedWidth(150)
         self.impostor_edit.setStyleSheet(field_style)
-        self.impostor_edit.setToolTip("Pseudonym of the person attempting as an impostor "
-                                      "(SUBJECT is the identity they claim)")
+        self.impostor_edit.setToolTip("Leave empty: the participant sits their own naive-"
+                                      "impostor block (protocol §4.3). Only if another person "
+                                      "sits it, enter their pseudonym.")
         sess.addWidget(lbl)
         sess.addWidget(self.impostor_edit)
 
@@ -1273,16 +1274,47 @@ class MainWindow(QMainWindow):
             return None
         block = h.block_combo.currentText()
         impostor = h.impostor_edit.text().strip() or None
-        if block == "impostor_naive":
-            # Who actually sits the block: needed to treat impostors as
-            # participants in the evaluation (bootstrap).
-            if not is_valid_pseudonym(impostor or "") or impostor == subject:
+        if block == "impostor_naive" and impostor is not None:
+            # Protocol §4.3: the participant sits their own naive-impostor
+            # block (empty field).  Only if another person sits it, record who.
+            if not is_valid_pseudonym(impostor) or impostor == subject:
                 QMessageBox.warning(self, "Session",
-                                    "Impostor block: enter the impostor's pseudonym "
-                                    "(different from the claimed SUBJECT).")
+                                    "IMPOSTOR: leave it empty when the participant sits the "
+                                    "block (protocol), or enter another person's pseudonym.")
                 return None
-        return {"subject_id": subject, "session_number": h.session_spin.value(),
+        session = h.session_spin.value()
+        if not self._protocol_check(subject, session, block):
+            return None
+        return {"subject_id": subject, "session_number": session,
                 "block_type": block, "impostor_id": impostor}
+
+    def _protocol_check(self, subject: str, session: int, block: str) -> bool:
+        """Study protocol (neurolock/study.py): errors stop the block,
+        warnings (protocol deviations) need confirmation.  For the naive-
+        impostor block, shows the planned instruction."""
+        from neurolock import study
+        from neurolock.data_logger import LOG_DIR
+        c = study.check_new_block(LOG_DIR, subject, session, block)
+        if c.errors:
+            QMessageBox.warning(self, "Study protocol",
+                                "This block cannot be recorded:\n\n• " + "\n• ".join(c.errors))
+            return False
+        if c.warnings:
+            reply = QMessageBox.question(
+                self, "Study protocol",
+                "Protocol deviation:\n\n• " + "\n• ".join(c.warnings) +
+                "\n\nRecord the block anyway? (Note the reason with "
+                "tools/study_console.py note.)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+            if reply != QMessageBox.StandardButton.Yes:
+                return False
+        if block == "impostor_naive":
+            try:
+                plan = study.get_plan(LOG_DIR, subject, session, self._password_ids)
+                QMessageBox.information(self, "Naive-impostor block", plan.naive_instruction())
+            except ValueError as exc:
+                logger.warning("No session plan: %s", exc)
+        return True
 
     def _refresh_template_status(self):
         self._home_screen.set_template_status(
@@ -1346,6 +1378,9 @@ class MainWindow(QMainWindow):
                                 "Use only letters, digits, '-' or '_' in the pseudonym.")
             return
 
+        if not self._protocol_check(subject, self._home_screen.session_spin.value(),
+                                    "enrollment"):
+            return
         self._enroll_state = {"ids": list(selected_ids), "subject": subject,
                               "session_number": self._home_screen.session_spin.value(),
                               "key": key, "blocks": []}

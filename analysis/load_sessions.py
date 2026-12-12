@@ -1,5 +1,8 @@
 """
-analysis/load_sessions.py — carga todas las sesiones de logs/ + labels.csv
+analysis/load_sessions.py — carga todas las sesiones de logs/ en un DataFrame.
+
+Sesiones nuevas: session.json (etiqueta = block_type fijado al grabar).
+Sesiones anteriores: auth_result.json + labels.csv (abajo).
 en un pandas.DataFrame listo para análisis.
 
 Cada fila = una sesión, con las métricas estructuradas de auth_result.json
@@ -35,7 +38,48 @@ def _load_labels(labels_path: Path) -> dict[str, str]:
         }
 
 
+# block_type del esquema de sesión → grupo de las métricas FAR/FRR
+_GROUP = {"genuine": "genuine", "impostor_naive": "impostor"}
+
+
+def _load_schema_session(session_dir: Path) -> dict | None:
+    """Sesión con session.json (neurolock/session_schema.py): la etiqueta la
+    fijó el experimentador al grabar, no hace falta labels.csv."""
+    meta = json.loads((session_dir / "session.json").read_text(encoding="utf-8"))
+    if meta.get("block_type") not in _GROUP:
+        return None                      # enrollment: no es un intento
+    res = meta["result"]
+    base = res.get("baseline", {})
+    return {
+        "session_id": meta["session_id"],
+        "subject_id": meta["subject_id"],
+        "session_number": meta["session_number"],
+        "block_type": meta["block_type"],
+        "session_type": _GROUP[meta["block_type"]],
+        "decision": res["decision"],
+        "method": res.get("method"),
+        "granted": bool(res.get("granted")),
+        "log_lr": res.get("k", {}).get("log_lr"),
+        "b_score": res.get("b", {}).get("score"),
+        "target_peak_uv": base.get("target_peak_uv"),
+        "nontarget_peak_uv": base.get("nontarget_peak_uv"),
+        "delta_uv": base.get("delta_uv"),
+        "pre_sigma_uv": base.get("pre_sigma_uv"),
+        "snr_db": base.get("snr_db"),
+        "n_target": res.get("n_target"),
+        "n_nontarget": res.get("n_nontarget"),
+        "n_markers": None,
+        "message": res.get("message"),
+        "has_epochs": (session_dir / "epochs.npz").exists(),
+        "has_erp_data": False,
+        "session_dir": str(session_dir),
+    }
+
+
 def _load_one_session(session_dir: Path, labels: dict[str, str]) -> dict | None:
+    if (session_dir / "session.json").exists():
+        return _load_schema_session(session_dir)
+    # Formato anterior (auth_result.json + labels.csv manual)
     auth_path = session_dir / "auth_result.json"
     if not auth_path.exists():
         return None
@@ -105,7 +149,9 @@ def load_all_sessions(logs_dir: str | Path = "logs",
 
     rows = []
     for session_dir in sorted(logs_dir.iterdir()):
-        if not session_dir.is_dir():
+        if not session_dir.is_dir() or "20260907" <= session_dir.name[:8] <= "20260910":
+            # Sesiones CNIB de septiembre 2026 (20260907–20260910): etiquetas
+            # genuine/impostor incorrectas, excluidas de todo análisis.
             continue
         row = _load_one_session(session_dir, labels)
         if row is not None:

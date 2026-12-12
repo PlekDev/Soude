@@ -29,7 +29,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton,
     QVBoxLayout, QHBoxLayout, QStackedWidget, QFrame, QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect, QGridLayout, QProgressBar, QMessageBox,
-    QInputDialog,
+    QInputDialog, QLineEdit, QSpinBox, QComboBox,
 )
 
 from neurolock.brain_engine import BrainEngine, MockUnicorn, CHANNEL_NAMES
@@ -260,19 +260,24 @@ class EnrollmentBlockWorker(QObject):
     sig_show_blank = pyqtSignal()
     sig_done       = pyqtSignal(object)    # EnrollmentBlock, or Exception on failure
 
-    def __init__(self, engine: BrainEngine, password_ids: list[int]):
+    def __init__(self, engine: BrainEngine, password_ids: list[int],
+                 subject_id: str, session_number: int):
         super().__init__()
         self._engine = engine
         self._password_ids = list(password_ids)
+        self._subject_id = subject_id
+        self._session_number = session_number
 
     def run(self) -> None:
         from neurolock.enrollment import run_enrollment_block
         try:
+            log = SessionLogger(self._subject_id, self._session_number, "enrollment")
             block = run_enrollment_block(
                 self._engine, self._password_ids,
                 on_show=lambda i, t: self.sig_show_image.emit(i, t),
                 on_blank=lambda: self.sig_show_blank.emit(),
                 total_images=IMAGE_COUNT,
+                session_logger=log,
             )
             self.sig_done.emit(block)
         except Exception as exc:          # never let it escape the Qt slot
@@ -290,10 +295,15 @@ class ParadigmWorker(QObject):
     sig_show_blank  = pyqtSignal()
     sig_completed   = pyqtSignal(object)       # AuthResult
 
-    def __init__(self, engine: BrainEngine, password_ids: list[int], template=None):
+    def __init__(self, engine: BrainEngine, password_ids: list[int], template=None,
+                 session: Optional[dict] = None, template_path: Optional[str] = None):
         super().__init__()
         self._engine       = engine
         self._password_ids = password_ids
+        # session: {"subject_id", "session_number", "block_type"} set by the
+        # experimenter on the home screen.  The logger validates it up front.
+        self._session_logger = SessionLogger(**session) if session else None
+        self._template_path = template_path
         if template is not None and set(template.target_ids) != set(password_ids):
             # MainWindow prevents this; never fall back to a weaker rule here.
             raise ValueError("Password images differ from the enrolled template")
@@ -304,6 +314,7 @@ class ParadigmWorker(QObject):
             total_images=IMAGE_COUNT,
             n_targets=len(password_ids),
         )
+        self._cfg = cfg
         self._runner = StimulusRunner(engine, cfg)
         self._runner.set_password_ids(password_ids)
         self._runner.set_callbacks(
@@ -336,21 +347,15 @@ class ParadigmWorker(QObject):
         # Re-stamp is_target on all markers now that the full sequence is done.
         # (set_targets was called at __init__ before any markers existed.)
         self._engine.set_targets(self._password_ids)
-        # Write session log.  SOUDE_SESSION_TYPE=impostor marca sesiones de
-        # ataque controlado (para FAR) sin mezclarlas con las genuinas.
-        try:
-            session = SessionLogger(
-                session_type=os.environ.get("SOUDE_SESSION_TYPE", "genuine")
-            )
-            markers = self._engine.get_markers()
-            for m in markers:
-                epoch = self._engine.get_epoch(m)
-                session.log_marker(m, epoch)
-            session.log_auth_result(result, self._pipeline.get_erp_data())
-            session.flush()
-            logger.info("Session saved to %s", session.session_dir)
-        except Exception as exc:
-            logger.warning("Session logging failed: %s", exc)
+        # Session log (schema in neurolock/session_schema.py).  A failed save
+        # is shown on the result screen: a study block must not vanish quietly.
+        if self._session_logger is not None:
+            try:
+                self._session_logger.save(self._pipeline, self._cfg, engine=self._engine,
+                                          result=result, template_path=self._template_path)
+            except Exception as exc:
+                logger.exception("Session logging failed: %s", exc)
+                result.message += f"  ⚠ SESSION NOT SAVED: {exc}"
         self.sig_completed.emit(result)
 
     def erp_data(self) -> dict:
@@ -903,6 +908,39 @@ class HomeScreen(QWidget):
         )
         layout.addWidget(self._pw_lbl)
 
+        # ── Session (set by the experimenter; written to session.json) ────────
+        sess = QHBoxLayout()
+        sess.addStretch()
+        lbl_style = (f"color: {Colors.TEXT_LO}; font-size: 11px; letter-spacing: 2px; "
+                     f"font-family: 'Share Tech Mono', monospace;")
+        field_style = (f"background: {Colors.BG_PANEL}; color: {Colors.TEXT_HI}; "
+                       f"border: 1px solid {Colors.BORDER}; padding: 3px 6px; "
+                       f"font-family: 'Share Tech Mono', monospace; font-size: 11px;")
+        for text, widget in (
+            ("SUBJECT", QLineEdit(self)), ("SESSION", QSpinBox(self)), ("BLOCK", QComboBox(self)),
+        ):
+            lbl = QLabel(text, self)
+            lbl.setStyleSheet(lbl_style)
+            widget.setStyleSheet(field_style)
+            sess.addWidget(lbl)
+            sess.addWidget(widget)
+            sess.addSpacing(12)
+            if text == "SUBJECT":
+                widget.setPlaceholderText("pseudonym, e.g. P01")
+                widget.setMaxLength(32)
+                widget.setFixedWidth(150)
+                self.subject_edit = widget
+            elif text == "SESSION":
+                widget.setRange(1, 3)
+                self.session_spin = widget
+            else:
+                widget.addItems(["genuine", "impostor_naive"])
+                widget.setToolTip("genuine = the enrolled participant · impostor_naive = "
+                                  "someone who does not know the password")
+                self.block_combo = widget
+        sess.addStretch()
+        layout.addLayout(sess)
+
         # ── Decision mode (biometric template or baseline rule) ──────────────
         self._tpl_lbl = QLabel("", self)
         self._tpl_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -1101,6 +1139,7 @@ class MainWindow(QMainWindow):
             self._engine = BrainEngine(device=MockUnicorn())
 
         self._template, self._template_error = _load_template_from_env()
+        self._template_path = SOUDE_TEMPLATE if self._template else None
         self._password_ids = (list(self._template.target_ids) if self._template
                               else list(DEFAULT_PASSWORD_IDS))
 
@@ -1136,6 +1175,8 @@ class MainWindow(QMainWindow):
         self._enrollment_screen.sig_biometric.connect(self._start_biometric_enrollment)
         self._home_screen.set_password_preview(self._password_ids)
         self._refresh_template_status()
+        if self._template:
+            self._home_screen.subject_edit.setText(self._template.subject_id)
         self._signal_monitor_screen.sig_back.connect(self._go_home)
 
         self._impedance_checker = ImpedanceChecker()
@@ -1179,6 +1220,27 @@ class MainWindow(QMainWindow):
     def _go_enrollment(self):
         self._enrollment_screen.reset()
         self._stack.setCurrentWidget(self._enrollment_screen)
+
+    def _session_from_home(self) -> Optional[dict]:
+        """Session identity for the log, validated before scanning."""
+        from neurolock.session_schema import is_valid_pseudonym
+        h = self._home_screen
+        subject = h.subject_edit.text().strip()
+        if not is_valid_pseudonym(subject):
+            QMessageBox.warning(self, "Session", "Enter the participant pseudonym "
+                                "(letters, digits, '-', '_'; never a real name).")
+            return None
+        if self._template is not None and subject != self._template.subject_id:
+            # subject_id is the claimed identity: the template being attacked
+            # or used.  Impostor blocks are marked with the block type.
+            QMessageBox.warning(self, "Session",
+                                f"The loaded template belongs to {self._template.subject_id}. "
+                                f"The session subject is the claimed identity, so it must be "
+                                f"{self._template.subject_id} (use BLOCK = impostor_naive for "
+                                f"impostor attempts).")
+            return None
+        return {"subject_id": subject, "session_number": h.session_spin.value(),
+                "block_type": h.block_combo.currentText()}
 
     def _refresh_template_status(self):
         self._home_screen.set_template_status(
@@ -1231,16 +1293,19 @@ class MainWindow(QMainWindow):
         subject, ok = QInputDialog.getText(
             self, "Biometric enrollment",
             "Participant pseudonym (e.g. P01 — never a real name):",
+            QLineEdit.EchoMode.Normal, self._home_screen.subject_edit.text().strip(),
         )
         subject = subject.strip()
         if not ok or not subject:
             return
-        if not subject.replace("_", "").replace("-", "").isalnum():
+        from neurolock.session_schema import is_valid_pseudonym
+        if not is_valid_pseudonym(subject):
             QMessageBox.warning(self, "Biometric enrollment",
                                 "Use only letters, digits, '-' or '_' in the pseudonym.")
             return
 
         self._enroll_state = {"ids": list(selected_ids), "subject": subject,
+                              "session_number": self._home_screen.session_spin.value(),
                               "key": key, "blocks": []}
         self._sq_timer.stop()
         QMessageBox.information(
@@ -1258,7 +1323,8 @@ class MainWindow(QMainWindow):
                                          Colors.TEXT_LO)
         self._stack.setCurrentWidget(self._stimulus_screen)
 
-        self._enroll_worker = EnrollmentBlockWorker(self._engine, st["ids"])
+        self._enroll_worker = EnrollmentBlockWorker(self._engine, st["ids"], st["subject"],
+                                                    st["session_number"])
         self._enroll_thread = QThread()
         self._enroll_worker.moveToThread(self._enroll_thread)
         self._enroll_worker.sig_show_image.connect(self._stimulus_screen.show_image)
@@ -1329,6 +1395,8 @@ class MainWindow(QMainWindow):
 
         # Active for this run; SOUDE_TEMPLATE makes it persist across restarts.
         self._template = report.template
+        self._template_path = str(path)
+        self._home_screen.subject_edit.setText(st["subject"])
         self._template_error = None
         self._password_ids = list(st["ids"])
         self._home_screen.set_password_preview(self._password_ids)
@@ -1372,6 +1440,9 @@ class MainWindow(QMainWindow):
 
     @pyqtSlot()
     def _start_authentication(self):
+        session = self._session_from_home()
+        if session is None:
+            return
         if self._template_error:
             QMessageBox.critical(
                 self, "Authentication blocked",
@@ -1397,7 +1468,8 @@ class MainWindow(QMainWindow):
         self._stimulus_screen.set_status("PREPARING NEURAL SCAN…", Colors.TEXT_LO)
         self._stack.setCurrentWidget(self._stimulus_screen)
 
-        self._worker = ParadigmWorker(self._engine, self._password_ids, self._template)
+        self._worker = ParadigmWorker(self._engine, self._password_ids, self._template,
+                                      session=session, template_path=self._template_path)
         self._paradigm_thread = QThread()
         self._worker.moveToThread(self._paradigm_thread)
 

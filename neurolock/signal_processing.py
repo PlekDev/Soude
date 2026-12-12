@@ -171,46 +171,47 @@ class EpochExtractor:
     def __init__(self, engine: BrainEngine):
         self._engine = engine
 
+    def read_raw(self, marker: StimulusMarker,
+                 pre_samples: int = BASELINE_SAMPLES) -> tuple[Optional[np.ndarray], str]:
+        """Raw window [marker − pre_samples, marker + EPOCH_SAMPLES) from the
+        buffer, or (None, reason).  This is what the session log stores."""
+        start_index = marker.buffer_index - pre_samples
+        if start_index < 0:
+            logger.warning("Epoch id=%d skipped: device not warmed up.", marker.image_id)
+            return None, "not_warmed_up"
+        if marker.buffer_index + EPOCH_SAMPLES > self._engine.buffer.total_written:
+            logger.warning("Epoch id=%d not yet complete.", marker.image_id)
+            return None, "incomplete"
+        raw = self._engine.buffer.read_eeg_from(start_index, EPOCH_SAMPLES + pre_samples)
+        if raw is None:
+            logger.warning("Epoch id=%d unavailable (buffer overrun).", marker.image_id)
+            return None, "buffer_overrun"
+        return raw, ""
+
+    @staticmethod
+    def process_raw(raw: np.ndarray, pre_samples: int = BASELINE_SAMPLES,
+                    reject_artifacts: bool = True) -> tuple[Optional[np.ndarray], str]:
+        """Filter + baseline-correct a raw window → (EPOCH_SAMPLES, N_CHANNELS)
+        epoch, or (None, "artifact").  Used live and for offline reanalysis."""
+        filtered  = filter_epoch(raw)
+        corrected = baseline_correct(filtered, baseline_samples=pre_samples)
+        epoch     = corrected[pre_samples:]
+        if reject_artifacts and is_artifact(epoch):
+            return None, "artifact"
+        return epoch, ""
+
     def extract(
         self,
         marker: StimulusMarker,
         pre_samples: int = BASELINE_SAMPLES,
         reject_artifacts: bool = True,
     ) -> Optional[np.ndarray]:
-        """
-        Pull EPOCH_SAMPLES starting at (marker.buffer_index - pre_samples),
-        apply filtering + baseline correction.
-
-        Returns (EPOCH_SAMPLES, N_CHANNELS) or None if unavailable / artifact.
-        """
-        total_samples = EPOCH_SAMPLES + pre_samples
-        start_index   = marker.buffer_index - pre_samples
-
-        # Guard: if the start falls before the buffer has any data, skip
-        if start_index < 0:
-            logger.warning("Epoch id=%d skipped: start_index=%d < 0 (device not warmed up).", marker.image_id, start_index)
-            return None
-
-        # Guard: ensure the full epoch has been acquired (post-stimulus data exists)
-        end_index = marker.buffer_index + EPOCH_SAMPLES
-        if end_index > self._engine.buffer.total_written:
-            logger.warning("Epoch id=%d not yet complete: need %d samples, have %d.", marker.image_id, end_index, self._engine.buffer.total_written)
-            return None
-
-        raw = self._engine.buffer.read_eeg_from(start_index, total_samples)
+        """(EPOCH_SAMPLES, N_CHANNELS) or None if unavailable / artifact."""
+        raw, _ = self.read_raw(marker, pre_samples)
         if raw is None:
-            logger.warning("Epoch id=%d unavailable (buffer overrun).", marker.image_id)
             return None
-
-        filtered   = filter_epoch(raw)
-        corrected  = baseline_correct(filtered, baseline_samples=pre_samples)
-        epoch      = corrected[pre_samples:]   # discard pre-stimulus portion
-
-        if reject_artifacts and is_artifact(epoch):
-            logger.debug("Epoch for id=%d rejected (artifact).", marker.image_id)
-            return None
-
-        return epoch   # (EPOCH_SAMPLES, N_CHANNELS)
+        epoch, _ = self.process_raw(raw, pre_samples, reject_artifacts)
+        return epoch
 
 
 # ── Signal Averager ────────────────────────────────────────────────────────────
@@ -293,12 +294,13 @@ class AuthenticationPipeline:
             grant_access()
     """
 
-    def __init__(self, engine: BrainEngine, target_ids: Optional[list[int]] = None,
+    def __init__(self, engine: Optional[BrainEngine], target_ids: Optional[list[int]] = None,
                  classifier: Optional[EpochClassifier] = None,
                  sprt_config: Optional[SPRTConfig] = None,
-                 template=None):
+                 template=None, b_veto: Optional[bool] = None):
+        # engine=None: offline pipeline, fed with ingest_raw() (reanalysis).
         self._engine     = engine
-        self._extractor  = EpochExtractor(engine)
+        self._extractor  = EpochExtractor(engine) if engine is not None else None
         self._averager   = SignalAverager()
         self._target_ids: set[int] = set(target_ids or [])
         # Without a trained (enrolled) classifier the pipeline falls back to
@@ -313,12 +315,28 @@ class AuthenticationPipeline:
         self._sprt_config = sprt_config or SPRTConfig()
         self._ordered: list[tuple[np.ndarray, bool]] = []   # clean epochs, presentation order
         self._n_rejected = 0
+        # One record per marker, in order: what the session log stores.
+        self._records: list[dict] = []
+        # B veto policy is fixed per pipeline (and logged) so a reanalysis
+        # reproduces it; None = SOUDE_B_VETO environment variable.
+        if b_veto is None:
+            b_veto = os.environ.get("SOUDE_B_VETO", "").strip().lower() in ("1", "true", "yes")
+        self.b_veto = bool(b_veto)
+
+    @property
+    def sprt_config(self) -> SPRTConfig:
+        return self._sprt_config
+
+    @property
+    def template(self):
+        return self._template
 
     def set_targets(self, target_ids: list[int]) -> None:
         if self._template is not None and set(target_ids) != set(self._template.target_ids):
             raise ValueError("Password images do not match the enrolled template")
         self._target_ids = set(target_ids)
-        self._engine.set_targets(target_ids)
+        if self._engine is not None:
+            self._engine.set_targets(target_ids)
 
     def reset(self) -> None:
         self._averager.reset()
@@ -329,21 +347,41 @@ class AuthenticationPipeline:
         Extract and average all recorded markers.
         Returns a stats dict for debugging / live display.
         """
+        if self._engine is None:
+            return self._stats()            # offline: already ingested
+        records = []
+        for marker in self._engine.get_markers():
+            raw, reason = self._extractor.read_raw(marker)
+            records.append({"marker": marker, "image_id": marker.image_id,
+                            "is_target": marker.image_id in self._target_ids,
+                            "raw": raw, "reason": reason})
+        self.ingest_raw(records)
+        return self._stats()
+
+    def ingest_raw(self, records: list[dict]) -> None:
+        """Process raw windows (dicts with image_id, is_target, raw, reason).
+        Live this is fed from the buffer; offline from a session log."""
         self._averager.reset()
         self._ordered = []
-        markers = self._engine.get_markers()
-        accepted = rejected = 0
-
-        for marker in markers:
-            epoch = self._extractor.extract(marker)
+        self._records = []
+        rejected = 0
+        for rec in records:
+            rec = dict(rec)
+            epoch = None
+            if rec.get("raw") is not None:
+                epoch, reason = EpochExtractor.process_raw(rec["raw"])
+                rec["reason"] = reason
+            rec["valid"] = epoch is not None
             if epoch is None:
                 rejected += 1
-                continue
-            is_target = marker.image_id in self._target_ids
-            self._averager.add_epoch(epoch, is_target)
-            self._ordered.append((epoch, is_target))
-            accepted += 1
+            else:
+                self._averager.add_epoch(epoch, rec["is_target"])
+                self._ordered.append((epoch, rec["is_target"]))
+            self._records.append(rec)
         self._n_rejected = rejected
+
+    def _stats(self) -> dict:
+        accepted, rejected = len(self._ordered), self._n_rejected
 
         logger.info(
             "Epochs: %d accepted, %d rejected | target=%d non-target=%d",
@@ -514,7 +552,7 @@ class AuthenticationPipeline:
             from neurolock.biometrics import compare, difference_wave
             b_score = compare(difference_wave(self._ordered), self._template.diff_template)
             b_thr = self._template.b_threshold
-            veto = os.environ.get("SOUDE_B_VETO", "").strip().lower() in ("1", "true", "yes")
+            veto = self.b_veto
             method = "sprt+template" if veto else "sprt+template(advisory)"
             if veto and decision == ACCEPT and b_score < b_thr:
                 decision = REJECT
@@ -541,6 +579,11 @@ class AuthenticationPipeline:
             b_score=b_score,
             b_threshold=b_thr,
         )
+
+    def get_records(self) -> list[dict]:
+        """Per-marker records of the last evaluation (raw window, validity,
+        reject reason) — for the session log."""
+        return list(self._records)
 
     def get_epochs_in_order(self) -> list[tuple[np.ndarray, bool]]:
         """Clean epochs (filtered, baseline-corrected) with their target flag,

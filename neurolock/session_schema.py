@@ -1,0 +1,224 @@
+"""
+session_schema.py — Esquema de sesión (docs/RefactorSoude_EMBC.md §5.1).
+
+Cada sesión (un bloque del paradigma) se guarda en ``logs/<session_id>/``:
+
+    session.json   metadatos + decisión (este esquema, validado al escribir)
+    markers.csv    un estímulo por fila: orden, imagen, objetivo, índice de
+                   muestra, timestamp, época válida y motivo de rechazo
+    epochs.npz     ventana CRUDA de cada estímulo, incluidos los 100 ms
+                   previos (``pre_samples``), sin filtrar: el filtrado, la
+                   línea base y el rechazo se rehacen al reanalizar
+    summary.txt    resumen legible
+
+**Criterio del plan:** una sesión se puede reanalizar completa desde esos
+tres archivos, sin información externa (``reanalyze``).  Las puntuaciones K y
+B dependen del modelo del participante; ese modelo se reconstruye desde sus
+sesiones de enrolamiento (``enrollment_block``), que también se guardan.
+
+Privacidad: ``subject_id`` es un pseudónimo (nunca un nombre).  markers.csv
+indica qué imágenes son objetivo, es decir, la contraseña: los logs son datos
+sensibles (SECURITY.md) y no se suben al repositorio (.gitignore).
+"""
+from __future__ import annotations
+
+import csv
+import json
+import re
+import subprocess
+from dataclasses import asdict
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import Optional
+
+import numpy as np
+
+SCHEMA_VERSION = 1
+BLOCK_TYPES = ("enrollment", "genuine", "impostor_naive")
+DECISIONS = ("ACCEPT", "REJECT", "RETRY", "NONE")      # NONE = enrollment block
+PSEUDONYM_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def is_valid_pseudonym(s: str) -> bool:
+    return bool(PSEUDONYM_RE.match(s or ""))
+
+
+@lru_cache(maxsize=1)
+def software_info() -> dict:
+    """Versión del código que produjo la sesión (commit + cambios sin commit)."""
+    info = {"package": "neurolock", "git_commit": "unknown", "git_dirty": None}
+    try:
+        info["git_commit"] = subprocess.run(
+            ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True,
+            text=True, timeout=5, check=True).stdout.strip()
+        info["git_dirty"] = bool(subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"], cwd=REPO_ROOT,
+            capture_output=True, text=True, timeout=5, check=True).stdout.strip())
+    except Exception:
+        pass
+    return info
+
+
+def processing_params() -> dict:
+    """Parámetros de procesamiento vigentes (se guardan y se comparan al reanalizar)."""
+    from neurolock.brain_engine import CHANNEL_NAMES, P300_CHANNELS, SAMPLE_RATE
+    from neurolock import signal_processing as sp
+    return {
+        "sample_rate": SAMPLE_RATE,
+        "channels": list(CHANNEL_NAMES),
+        "p300_channels": list(P300_CHANNELS),
+        "epoch_samples": sp.EPOCH_SAMPLES,
+        "pre_samples": sp.BASELINE_SAMPLES,
+        "p300_window_s": [sp.P300_ONSET_S, sp.P300_OFFSET_S],
+        "filter": "notch 60 Hz + band-pass 1–10 Hz (zero-phase)",
+        "artifact_threshold_uv_pp": 100.0,
+        "min_epochs_per_class": sp.MIN_EPOCHS,
+        "max_rejected_fraction": sp.MAX_REJECTED_FRACTION,
+        "baseline_threshold_uv": sp.AUTH_THRESHOLD_UV,
+    }
+
+
+def paradigm_params(cfg) -> dict:
+    return asdict(cfg)
+
+
+def decision_params(pipeline) -> dict:
+    cfg = pipeline.sprt_config
+    tpl = pipeline.template
+    return {
+        "sprt_alpha": cfg.alpha, "sprt_beta": cfg.beta, "llr_clip": cfg.llr_clip,
+        "b_veto": pipeline.b_veto,
+        "uses_template": tpl is not None,
+    }
+
+
+def template_info(template, path: Optional[str | Path] = None) -> Optional[dict]:
+    """Identifica la plantilla usada (sin incluir su contenido)."""
+    if template is None:
+        return None
+    import hashlib
+    info = {"subject_id": template.subject_id,
+            "created_at": template.created_at,
+            "format_version": None,
+            "b_threshold": template.b_threshold,
+            "sha256": None}
+    from neurolock.biometrics import TEMPLATE_FORMAT_VERSION
+    info["format_version"] = TEMPLATE_FORMAT_VERSION
+    if path and Path(path).exists():
+        info["sha256"] = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return info
+
+
+# ── Validación ────────────────────────────────────────────────────────────────
+_REQUIRED = {
+    "schema_version": int, "session_id": str, "subject_id": str,
+    "session_number": int, "block_type": str, "started_at": str, "ended_at": str,
+    "software": dict, "device": dict, "paradigm": dict, "processing": dict,
+    "decision_params": dict, "quality": dict, "result": dict,
+}
+
+
+def validate(meta: dict) -> None:
+    """Lanza ValueError con todos los problemas encontrados."""
+    errors = []
+    for key, typ in _REQUIRED.items():
+        if key not in meta:
+            errors.append(f"missing '{key}'")
+        elif not isinstance(meta[key], typ):
+            errors.append(f"'{key}' must be {typ.__name__}")
+    if errors:
+        raise ValueError("; ".join(errors))
+    if meta["schema_version"] != SCHEMA_VERSION:
+        errors.append(f"unsupported schema_version {meta['schema_version']}")
+    if not is_valid_pseudonym(meta["subject_id"]):
+        errors.append("subject_id must be a pseudonym (letters, digits, '-', '_')")
+    if not 1 <= meta["session_number"] <= 3:
+        errors.append("session_number must be 1–3")
+    if meta["block_type"] not in BLOCK_TYPES:
+        errors.append(f"block_type must be one of {BLOCK_TYPES}")
+    res = meta["result"]
+    if res.get("decision") not in DECISIONS:
+        errors.append(f"result.decision must be one of {DECISIONS}")
+    if meta["block_type"] == "enrollment" and res.get("decision") != "NONE":
+        errors.append("enrollment blocks carry no decision (result.decision = 'NONE')")
+    if meta["block_type"] != "enrollment" and res.get("decision") == "NONE":
+        errors.append("authentication blocks need a decision")
+    for key in ("rejected_ratio", "verdict", "reasons", "channels"):
+        if key not in meta["quality"]:
+            errors.append(f"quality.{key} missing")
+    if errors:
+        raise ValueError("; ".join(errors))
+
+
+# ── Lectura y reanálisis ──────────────────────────────────────────────────────
+def load_session(session_dir: str | Path) -> tuple[dict, list[dict], dict[int, np.ndarray]]:
+    """(meta validado, filas de markers.csv, {índice: ventana cruda})."""
+    d = Path(session_dir)
+    meta = json.loads((d / "session.json").read_text(encoding="utf-8"))
+    validate(meta)
+    with open(d / "markers.csv", newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    raws: dict[int, np.ndarray] = {}
+    npz = d / "epochs.npz"
+    if npz.exists():
+        with np.load(npz) as z:
+            for k in z.files:
+                if k.startswith("raw_"):
+                    raws[int(k[4:])] = z[k]
+    return meta, rows, raws
+
+
+def _records(rows: list[dict], raws: dict[int, np.ndarray]) -> list[dict]:
+    out = []
+    for r in rows:
+        i = int(r["index"])
+        out.append({"image_id": int(r["image_id"]), "is_target": r["is_target"] == "1",
+                    "raw": raws.get(i), "reason": r.get("reject_reason", "")})
+    return out
+
+
+def _check_processing(meta: dict) -> None:
+    saved, now = meta["processing"], processing_params()
+    diff = [k for k in now if saved.get(k) != now[k]]
+    if diff:
+        raise ValueError(f"Session recorded with different processing parameters: {diff}")
+
+
+def enrollment_block(session_dir: str | Path):
+    """EnrollmentBlock reconstruido desde una sesión de enrolamiento guardada."""
+    from neurolock.biometrics import EnrollmentBlock
+    from neurolock.signal_processing import AuthenticationPipeline
+    meta, rows, raws = load_session(session_dir)
+    if meta["block_type"] != "enrollment":
+        raise ValueError(f"{session_dir} is not an enrollment block")
+    _check_processing(meta)
+    pipe = AuthenticationPipeline(None)
+    pipe.ingest_raw(_records(rows, raws))
+    return EnrollmentBlock(epochs=pipe.get_epochs_in_order(), n_rejected=pipe._n_rejected)
+
+
+def reanalyze(session_dir: str | Path, template=None):
+    """Recalcula el AuthResult de una sesión de autenticación desde sus
+    archivos.  Sin ``template`` se aplica la regla baseline; con la plantilla
+    (por ejemplo reconstruida con ``enroll`` sobre los ``enrollment_block``
+    del participante) se recalculan K y B con la política guardada."""
+    from neurolock.decision import SPRTConfig
+    from neurolock.signal_processing import AuthenticationPipeline
+    meta, rows, raws = load_session(session_dir)
+    if meta["block_type"] == "enrollment":
+        raise ValueError("Enrollment blocks have no decision to reanalyze")
+    _check_processing(meta)
+    dp = meta["decision_params"]
+    targets = sorted({int(r["image_id"]) for r in rows if r["is_target"] == "1"})
+    pipe = AuthenticationPipeline(
+        None, target_ids=targets, template=template, b_veto=dp["b_veto"],
+        sprt_config=SPRTConfig(alpha=dp["sprt_alpha"], beta=dp["sprt_beta"],
+                               llr_clip=dp["llr_clip"]))
+    pipe.ingest_raw(_records(rows, raws))
+    return pipe.evaluate()

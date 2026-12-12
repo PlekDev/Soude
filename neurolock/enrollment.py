@@ -23,14 +23,19 @@ def run_enrollment_block(
     on_show: Optional[Callable[[int, bool], None]] = None,
     on_blank: Optional[Callable[[], None]] = None,
     total_images: int = IMAGE_COUNT,
+    session_logger=None,
 ) -> EnrollmentBlock:
     """Corre un bloque completo del paradigma (bloqueante) y devuelve sus
     épocas limpias en orden de presentación.  Con el simulador, el P300 lo
-    inyecta BrainEngine.mark_stimulus alineado a cada estímulo."""
+    inyecta BrainEngine.mark_stimulus alineado a cada estímulo.
+
+    session_logger: SessionLogger con block_type="enrollment"; si se da, el
+    bloque se guarda (los datos de S1 son los del análisis del artículo)."""
     engine.clear_markers()
     pipeline = AuthenticationPipeline(engine, target_ids=targets)
 
-    runner = StimulusRunner(engine, ParadigmConfig(total_images=total_images, n_targets=len(targets)))
+    cfg = ParadigmConfig(total_images=total_images, n_targets=len(targets))
+    runner = StimulusRunner(engine, cfg)
     runner.set_password_ids(targets)
     runner.set_callbacks(
         on_show=on_show or (lambda _i, _t: None),
@@ -41,4 +46,6 @@ def run_enrollment_block(
     time.sleep(EPOCH_DURATION_S + 0.1)   # que lleguen las muestras de la última época
 
     stats = pipeline.process_all_markers()
+    if session_logger is not None:
+        session_logger.save(pipeline, cfg, engine=engine)
     return EnrollmentBlock(epochs=pipeline.get_epochs_in_order(), n_rejected=stats["rejected"])

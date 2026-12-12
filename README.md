@@ -119,7 +119,6 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min/default 3) |
 | `SOUDE_B_VETO=1` | the identity score B can veto access (default: advisory only, logged) |
 | `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
-| `SOUDE_SESSION_TYPE=impostor` | marks the session log as a controlled impostor attempt (for FAR analysis); default `genuine` |
 
 ---
 
@@ -129,7 +128,7 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 pytest
 ```
 
-Five stages run without hardware in ~25 s: ring buffer, filters (including real 60 Hz attenuation asserts), mock P300 injection, the full authentication pipeline (must GRANT on injected P300s), and the session logger (structured metrics verified).
+Runs without hardware in ~40 s: ring buffer, filters (including real 60 Hz attenuation asserts), mock P300 injection, the full authentication pipeline (must GRANT on injected P300s, and its session log must reanalyse to the same result), decision (SPRT), biometric template, monitor and the session schema.
 
 ---
 
@@ -147,14 +146,24 @@ All three accept `--mock` to exercise the flow without hardware (mock data train
 
 ## Session logs
 
-Every authentication run writes `logs/<timestamp>/`:
+Each block — authentication **and** enrollment — writes `logs/<session_id>/` (schema: `neurolock/session_schema.py`):
 
-- `markers.csv` — stimulus event log (image_id, timestamp, is_target)
-- `epochs.npz` — raw epoch array per marker
-- `auth_result.json` — decision **plus structured metrics** (`delta_uv`, `pre_sigma_uv`, `n_target`, `n_nontarget`, `snr_db`, `session_type`) so FAR/FRR/EER/ROC can be recomputed offline with different thresholds
+- `session.json` — `subject_id` (pseudonym), `session_number` (1–3), `block_type` (`enrollment` | `genuine` | `impostor_naive`), start/end time, software version (git commit + uncommitted-changes flag), device, paradigm and processing parameters, decision policy (SPRT α/β/clip, B veto), template id (sha256, not its content), per-channel quality before the scan, rejected epochs by reason, decision with its K (SPRT) and B scores. Validated before writing.
+- `markers.csv` — one row per stimulus: image, target, sample index, timestamp, valid, reject reason
+- `epochs.npz` — the **raw** window of every stimulus including the 100 ms pre-stimulus baseline (`raw_<i>`, `pre_samples`)
 - `summary.txt` — human-readable summary
 
-Inspect any session with `python tools/debug_viewer.py logs/<timestamp>`.
+The experimenter sets subject, session and block type on the home screen (`impostor_naive` attempts use the *claimed* subject, i.e. the template being attacked); `tools/enroll.py --session N` logs enrollment blocks. A session reanalyses from those files alone:
+
+```python
+from neurolock.session_schema import reanalyze, enrollment_block
+from neurolock.biometrics import enroll
+reanalyze("logs/<id>")                                         # baseline rule
+tpl = enroll([enrollment_block(d) for d in s1_dirs], "P01", targets).template
+reanalyze("logs/<id>", template=tpl)                           # K and B
+```
+
+`markers.csv` reveals the password images: `logs/` is sensitive and git-ignored. Inspect a session with `python tools/debug_viewer.py logs/<id>`.
 
 ---
 

@@ -30,14 +30,17 @@ from neurolock.biometrics import (  # noqa: E402
     EnrollmentBlock, KEY_ENV_VAR, enroll, key_from_env, save_template,
 )
 from neurolock.brain_engine import BrainEngine, MockUnicorn  # noqa: E402
+from neurolock.data_logger import SessionLogger  # noqa: E402
 from neurolock.enrollment import IMAGE_COUNT, run_enrollment_block  # noqa: E402
+from neurolock.session_schema import is_valid_pseudonym  # noqa: E402
 
 
-def run_block(engine: BrainEngine, targets: list[int], verbose: bool) -> EnrollmentBlock:
+def run_block(engine: BrainEngine, targets: list[int], verbose: bool,
+              session_logger=None) -> EnrollmentBlock:
     def on_show(image_id: int, _is_target: bool) -> None:
         if verbose:
             print(f"  img {image_id:02d}", end="\r", flush=True)
-    return run_enrollment_block(engine, targets, on_show=on_show)
+    return run_enrollment_block(engine, targets, on_show=on_show, session_logger=session_logger)
 
 
 def main() -> int:
@@ -46,6 +49,10 @@ def main() -> int:
     ap.add_argument("--targets", type=int, nargs=3, required=True, metavar="ID",
                     help="las 3 imágenes-contraseña (0–19)")
     ap.add_argument("--blocks", type=int, default=3, help="bloques de enrolamiento (≥2)")
+    ap.add_argument("--session", type=int, default=1, choices=(1, 2, 3),
+                    help="número de sesión del protocolo (el enrolamiento es S1)")
+    ap.add_argument("--no-log", action="store_true",
+                    help="no guardar los bloques en logs/ (solo pruebas)")
     ap.add_argument("--out", type=Path, default=None,
                     help="archivo de salida (por defecto data/templates/<subject>.tpl)")
     ap.add_argument("--mock", action="store_true", help="usar el simulador en vez del casco")
@@ -66,6 +73,9 @@ def main() -> int:
               f"y guárdala en {KEY_ENV_VAR} (.env).", file=sys.stderr)
         return 2
 
+    if not is_valid_pseudonym(args.subject):
+        print("ERROR: --subject debe ser un pseudónimo (letras, dígitos, '-', '_')", file=sys.stderr)
+        return 2
     if any(t < 0 or t >= IMAGE_COUNT for t in args.targets) or len(set(args.targets)) != 3:
         print("ERROR: --targets deben ser 3 IDs distintos entre 0 y 19", file=sys.stderr)
         return 2
@@ -84,7 +94,10 @@ def main() -> int:
             if not mock:
                 input(f"Bloque {i + 1}/{args.blocks}: pulsa Enter cuando el participante esté listo…")
             print(f"Bloque {i + 1}/{args.blocks} en curso…")
-            block = run_block(engine, args.targets, verbose=not mock)
+            log = None if args.no_log else SessionLogger(args.subject, args.session, "enrollment")
+            block = run_block(engine, args.targets, verbose=not mock, session_logger=log)
+            if log:
+                print(f"  guardado en {log.session_dir}")
             problem = block.quality_problem()
             print(f"  épocas limpias: {block.n_target} target / {block.n_nontarget} non-target, "
                   f"{block.n_rejected} rechazadas" + (f"  → DESCARTADO: {problem}" if problem else ""))

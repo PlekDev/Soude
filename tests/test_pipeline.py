@@ -7,7 +7,6 @@ Corre SIN casco (MockUnicorn) y valida el pipeline completo de punta a punta.
     python tests/test_pipeline.py   # tambien funciona como script
 """
 
-import json
 import logging
 import sys
 import time
@@ -24,13 +23,12 @@ logging.basicConfig(
 )
 
 from neurolock.brain_engine import (
-    BrainEngine, MockUnicorn, RingBuffer, StimulusMarker, UnicornDataPacket,
+    BrainEngine, MockUnicorn, RingBuffer, UnicornDataPacket,
     SAMPLE_RATE, N_CHANNELS, P300_CHANNELS, BUFFER_SAMPLES,
 )
 from neurolock.filters import build_bandpass_sos, build_notch_sos
 from neurolock.signal_processing import (
     AuthenticationPipeline,
-    AuthResult,
     OnlineFilter,
     filter_epoch,
     EPOCH_DURATION_S,
@@ -233,6 +231,19 @@ def test_full_pipeline():
         assert result.n_target >= 5 and result.n_nontarget >= 5
         assert result.method == "baseline" and result.decision == "ACCEPT"
 
+        # Live session → session log → reanalysis from the files alone gives
+        # the same decision (criterion of the session schema).
+        import tempfile
+        from pathlib import Path
+        from neurolock.session_schema import reanalyze
+        with tempfile.TemporaryDirectory() as tmp:
+            log = SessionLogger("TEST", 1, "genuine", log_dir=Path(tmp))
+            log.save(pipeline, cfg, engine=engine, result=result)
+            again = reanalyze(log.session_dir)
+        assert again.decision == result.decision
+        assert again.delta_uv == result.delta_uv and again.n_target == result.n_target
+        ok("Live session reanalysed from its log: identical result")
+
         # Ruta probabilística (LDA + SPRT).  Entrenar y evaluar con la MISMA
         # sesión solo valida el cableado, no el rendimiento.
         from neurolock.decision import EpochClassifier
@@ -259,30 +270,9 @@ def test_full_pipeline():
         engine.stop()
 
 
-def test_data_logger(tmp_path=None):
-    section("5 - Data Logger")
-
-    logger_inst = SessionLogger(session_id="test_session", session_type="genuine")
-    marker = StimulusMarker(image_id=3, buffer_index=100, timestamp=1.0, is_target=True)
-    epoch  = np.random.randn(EPOCH_SAMPLES, N_CHANNELS)
-    logger_inst.log_marker(marker, epoch)
-    ok("log_marker accepted")
-
-    result = AuthResult(granted=True, target_peak_uv=6.0, nontarget_peak_uv=1.5,
-                        snr_db=12.3, message="Test pass",
-                        delta_uv=4.5, pre_sigma_uv=0.8, n_target=15, n_nontarget=16)
-    logger_inst.log_auth_result(result)
-    logger_inst.flush()
-    ok(f"Session flushed to {logger_inst.session_dir}")
-
-    # auth_result.json debe traer las metricas estructuradas y el tipo de sesion
-    payload = json.loads((logger_inst.session_dir / "auth_result.json").read_text("utf-8"))
-    assert payload["delta_uv"] == 4.5
-    assert payload["pre_sigma_uv"] == 0.8
-    assert payload["session_type"] == "genuine"
-    assert payload["n_target"] == 15
-    ok("auth_result.json contains structured metrics + session_type")
-
+def test_data_logger():
+    section("5 - Signal quality heuristic")
+    # The session logger and its schema are tested in tests/test_session_schema.py
     checker = ImpedanceChecker()
     snap = np.random.randn(BUFFER_SAMPLES, N_CHANNELS) * 8
     report = checker.check(snap)

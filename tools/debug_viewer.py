@@ -127,6 +127,24 @@ class SessionData:
         return [m for m in self.markers if not m.is_target]
 
 
+def _schema_result(path: Path) -> tuple[dict, Optional[dict]]:
+    """Result fields + ERP recomputed from the logged raw windows."""
+    from neurolock.session_schema import load_session as load_schema, _records
+    from neurolock.signal_processing import AuthenticationPipeline
+    meta, rows, raws = load_schema(path)
+    res = meta["result"]
+    ar = dict(res, **res.get("baseline", {}))
+    ar.setdefault("granted", False)
+    ar.setdefault("message", f"{meta['block_type']} block — no decision")
+    pipe = AuthenticationPipeline(None)
+    pipe.ingest_raw(_records(rows, raws))
+    try:
+        erp = pipe.get_erp_data()
+    except Exception:
+        erp = None
+    return ar, erp
+
+
 def load_session(path: Path) -> SessionData:
     """Load a session from a logs/<id>/ directory."""
     markers: list[MarkerRow] = []
@@ -148,22 +166,28 @@ def load_session(path: Path) -> SessionData:
     for i in range(1, len(markers)):
         markers[i].isi_s = markers[i].timestamp - markers[i - 1].timestamp
 
-    # epochs.npz
+    # epochs.npz — schema sessions store raw_<i> windows with the pre-stimulus
+    # baseline (pre_samples); older sessions store epoch_<i> without it.
     npz_path = path / "epochs.npz"
     n_saved = 0
     if npz_path.exists():
         data = np.load(str(npz_path))
-        n_saved = len(data.files)
+        pre = int(data["pre_samples"]) if "pre_samples" in data.files else 0
+        n_saved = sum(1 for k in data.files if k != "pre_samples")
         for m in markers:
-            key = f"epoch_{m.index:04d}"
-            if key in data:
-                m.epoch = data[key]   # shape (200, 8) raw µV with DC offset
+            for key in (f"raw_{m.index:04d}", f"epoch_{m.index:04d}"):
+                if key in data:
+                    w = data[key]
+                    m.epoch = w[pre:] if key.startswith("raw_") else w   # (200, 8) raw µV
+                    break
 
-    # auth_result.json
+    # session.json (schema) or auth_result.json (older sessions)
     auth_result = {}
     erp_data = None
     json_path = path / "auth_result.json"
-    if json_path.exists():
+    if (path / "session.json").exists():
+        auth_result, erp_data = _schema_result(path)
+    elif json_path.exists():
         with open(json_path) as f:
             auth_result = json.load(f)
         erp_data = auth_result.get("erp_data")
@@ -1064,12 +1088,15 @@ class DebugViewer(QMainWindow):
         for s in sessions:
             # Quick peek at result
             ar_path = s / "auth_result.json"
+            if (s / "session.json").exists():
+                ar_path = s / "session.json"
             badge = ""
             if ar_path.exists():
                 try:
                     with open(ar_path) as f:
                         ar = json.load(f)
-                    badge = " ✓" if ar.get("granted") else " ✗"
+                    ar = ar.get("result", ar)
+                    badge = " ✓" if ar.get("granted") else (" ·" if ar.get("decision") == "NONE" else " ✗")
                 except Exception:
                     pass
             self._session_combo.addItem(s.name + badge, userData=s)

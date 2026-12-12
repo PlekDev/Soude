@@ -79,6 +79,18 @@ Lo que ya hace el software en el commit congelado. Cada `session.json` guarda es
 
 **Incertidumbre:** IC 95 % percentil por bootstrap que remuestrea **participantes** (2000 réplicas, semilla 0). Un intento T2 pesa c_i · c_j, igual que un T1 con impostor registrado.
 
+### 6.1. Número de intentos
+
+- **Principal: 1 intento.** Las métricas de arriba son por intento (ISO/IEC 19795), comparables con la literatura.
+- **Secundario: hasta 2 intentos por sesión**, medido sin suponer independencia (`transactions()` en `evaluate.py`):
+  - genuino rechazado solo si lo son sus 2 bloques genuinos de la sesión, en orden de registro;
+  - T2 aceptado si lo es cualquiera de los 2 bloques del atacante en esa sesión contra la misma plantilla;
+  - FTA solo si ambos intentos fallan la compuerta; un intento FTA cuenta como intento gastado;
+  - T1 tiene un bloque por sesión: se queda en 1 intento.
+- No se evalúan 3 o más intentos: el protocolo no tiene datos para medirlos y cada intento cuesta cerca de 1 minuto y otra oportunidad al impostor.
+
+En simulación (semillas 0 / 1), K + ID pasa de FRR 29 / 32 % y FAR-T2 14 / 13 % con 1 intento a FRR 12,5 / 22,5 % y FAR-T2 19 / 18 % con 2. Suponiendo independencia se esperaría un FRR de 8–10 %: los intentos del mismo día están correlacionados, sobre todo en la semilla 1, y por eso se mide en vez de calcularse.
+
 ## 7. Pruebas de hipótesis
 
 - **H1:** un valor por participante y condición (ΔP300 medio de sus bloques genuinos y de sus bloques T1), con Wilcoxon de rangos con signo pareado, unilateral (genuino > T1), α = 0,05. Se reportan la mediana de la diferencia en µV, n y p.

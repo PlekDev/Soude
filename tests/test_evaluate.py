@@ -99,3 +99,24 @@ def test_no_template_no_attempts(tmp_path):
     run_cohort(2, root, seed=4, defect_rate=1.0, n_genuine=1, verbose=False)   # every block defective
     with pytest.raises(SystemExit, match="No scorable attempts"):
         evaluate(root, tmp_path / "eval", n_boot=0, sensitivity=False)
+
+
+def test_transactions_two_attempts():
+    """Genuine rejected only if every attempt is; impostor accepted if any is;
+    FTA only if all attempts are FTA; at most MAX_ATTEMPTS per session."""
+    from evaluate import transactions
+
+    def r(kind, claimed, attacker, session, block, acc, fta=False):
+        return {"kind": kind, "claimed": claimed, "attacker": attacker, "session": session,
+                "block": block, "fta": fta, "baseline_accept": acc, "k_accept": acc,
+                "kb_accept": acc, "kid_accept": None if fta else acc}
+    rows = [r("genuine", "A", "A", 2, "a1", False), r("genuine", "A", "A", 2, "a2", True),
+            r("genuine", "A", "A", 3, "a3", False), r("genuine", "A", "A", 3, "a4", False),
+            r("genuine", "A", "A", 3, "a5", True),                       # 3rd attempt ignored
+            r("genuine", "B", "B", 2, "b1", None, fta=True), r("genuine", "B", "B", 2, "b2", None, fta=True),
+            r("T2", "A", "B", 2, "c1", False), r("T2", "A", "B", 2, "c2", True)]
+    tx = {(t["kind"], t["claimed"], t["session"]): t for t in transactions(rows)}
+    assert tx[("genuine", "A", 2)]["kid_accept"] is True
+    assert tx[("genuine", "A", 3)]["kid_accept"] is False and tx[("genuine", "A", 3)]["n_attempts"] == 2
+    assert tx[("genuine", "B", 2)]["fta"] and tx[("genuine", "B", 2)]["kid_accept"] is None
+    assert tx[("T2", "A", 2)]["k_accept"] is True

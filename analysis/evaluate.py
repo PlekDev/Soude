@@ -247,6 +247,37 @@ def _wmean(x, w) -> float:
     return float(np.sum(w * x) / np.sum(w)) if np.sum(w) > 0 else float("nan")
 
 
+MAX_ATTEMPTS = 2        # secondary policy (docs/PlanAnalisis.md §5)
+
+
+def transactions(rows: list[dict], max_attempts: int = MAX_ATTEMPTS,
+                 systems: Optional[dict] = None) -> list[dict]:
+    """Attempts → transactions of up to ``max_attempts`` attempts, measured
+    (no independence assumption): the blocks of the same kind, claimed
+    template, attacker and session, in recording order.
+
+    A transaction is accepted by a system if any of its scorable attempts is
+    (the user stops at the first accept); FTA only if every attempt is FTA.
+    Genuine: S2/S3 have 2 genuine blocks per session; T2: the attacker's 2
+    genuine blocks of a session against the same template; T1: one
+    impostor_naive block per session, so its transactions have 1 attempt."""
+    groups: dict = {}
+    for r in sorted(rows, key=lambda r: r["block"]):
+        key = (r["kind"], r["claimed"], r["attacker"], r["session"])
+        groups.setdefault(key, []).append(r)
+    out = []
+    for (kind, claimed, attacker, session), rs in groups.items():
+        rs = rs[:max_attempts]
+        ok = [r for r in rs if not r["fta"]]
+        tx = {"kind": kind, "claimed": claimed, "attacker": attacker, "session": session,
+              "fta": not ok, "n_attempts": len(rs), "block": rs[0]["block"]}
+        for col in (systems or SYSTEMS).values():
+            vals = [r.get(col) for r in ok if r.get(col) is not None]
+            tx[col] = any(vals) if vals else None
+        out.append(tx)
+    return out
+
+
 def compute_metrics(rows: list[dict], counts: Optional[dict] = None,
                     systems: Optional[dict] = None) -> dict:
     if not rows:
@@ -359,7 +390,7 @@ def _ci(ci: Optional[list]) -> str:
 
 
 def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot,
-                 h1: Optional[dict] = None):
+                 h1: Optional[dict] = None, tx: Optional[tuple] = None):
     kinds = {k: sum(1 for r in rows if r["kind"] == k and not r["fta"]) for k in ("genuine", "T1", "T2")}
     n_fta = sum(1 for r in rows if r["fta"])
     fte = [s for s, i in tpl_info.items() if "error" in i]
@@ -401,6 +432,24 @@ def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simu
               for s in SYSTEMS if s not in ("baseline", PRIMARY)), "",
           "## Score separation (optimistic: threshold chosen on test data)", "",
           "| Score | AUC vs T1 | EER vs T1 | AUC vs T2 | EER vs T2 |", "|---|---|---|---|---|"]
+    if tx is not None:
+        txr, tm, tci = tx
+        two = sum(1 for r in txr if r["kind"] == "genuine" and r["n_attempts"] >= 2)
+        sec = ["## Up to 2 attempts per session (secondary)", "",
+               "Measured, not assumed independent: a genuine transaction is the participant's "
+               "genuine blocks of one session in recording order (rejected only if every "
+               "attempt is rejected); a T2 transaction is the attacker's blocks of one session "
+               "against the same template (accepted if any attempt is). T1 has one "
+               f"impostor_naive block per session, so it stays at 1 attempt. Genuine "
+               f"transactions with 2 attempts: {two} of {tm['n/genuine']}.", "",
+               f"| System | FRR (n={tm['n/genuine']}) | FAR T1 naive (n={tm['n/T1']}) | "
+               f"FAR T2 informed (n={tm['n/T2']}) |", "|---|---|---|---|"]
+        for s_ in SYSTEMS:
+            sec.append(f"| {s_}{' (primary)' if s_ == PRIMARY else ''} | " + " | ".join(
+                _pct(tm[f"{s_}/{m}"]) + _ci(tci.get(f"{s_}/{m}"))
+                for m in ("FRR", "FAR_T1", "FAR_T2")) + " |")
+        i = L.index("## Hypotheses (protocol)")
+        L[i:i] = sec + [""]
     for name in SCORES:
         a, b = rocs[f"{name}/T1"], rocs[f"{name}/T2"]
         L.append(f"| {name} ({SCORES[name]}) | {a['auc']:.3f} | {_pct(a['eer'])} | "
@@ -461,6 +510,9 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
                          f"({len(blocks)} authentication blocks; failed to enroll: {fte})")
     metrics = compute_metrics(rows)
     ci = bootstrap(rows, n_boot, seed) if n_boot else {}
+    tx = transactions(rows)
+    tx_metrics = compute_metrics(tx)
+    tx_ci = bootstrap(tx, n_boot, seed) if n_boot else {}
     rocs = score_rocs(rows)
     h1 = h1_test(rows)
 
@@ -487,10 +539,13 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
     simulated = any(b.simulated for b in blocks)
     result = {"simulated": simulated, "metrics": metrics, "ci95": ci, "h1": h1,
               "roc": {k: {kk: v[kk] for kk in ("auc", "eer")} for k, v in rocs.items()},
+              "attempts_policy": {"max_attempts": MAX_ATTEMPTS, "metrics": tx_metrics,
+                                  "ci95": tx_ci},
               "sensitivity": sens, "templates": tpl_info, "notes": notes,
               "n_bootstrap": n_boot, "seed": seed}
     (out / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    write_report(out, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot, h1)
+    write_report(out, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot, h1,
+                 (tx, tx_metrics, tx_ci))
     plot_rocs(out, rocs)
     return result
 

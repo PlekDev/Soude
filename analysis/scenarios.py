@@ -66,13 +66,13 @@ def _cohort(args):
 
 
 def _evaluate(args):
-    root, out, n_boot = args
+    root, out, n_boot, id_far = args
     import logging
     logging.basicConfig(level=logging.ERROR)
     from evaluate import evaluate
     out = Path(out)
     if not (out / "metrics.json").exists():
-        evaluate(Path(root), out, n_boot=n_boot, sensitivity=False)
+        evaluate(Path(root), out, n_boot=n_boot, sensitivity=False, id_far=id_far)
     return json.loads((out / "metrics.json").read_text(encoding="utf-8"))
 
 
@@ -106,9 +106,13 @@ def _pct(x):
     return "—" if x is None or x != x else f"{100 * x:.0f} %"
 
 
-def report(rows: dict, sizes: dict, out: Path) -> str:
+def report(rows: dict, sizes: dict, out: Path, id_far: float | None = None) -> str:
+    from neurolock.identity import Z_FAR_TARGET
+    far = Z_FAR_TARGET if id_far is None else id_far
+    suffix = "" if id_far is None else f"_far{round(100 * id_far)}"
     L = ["> **SIMULATED DATA.** How the analysis responds to worse assumptions; not a "
          "result of the study.", "", "# Pessimistic scenarios — primary system K + ID", "",
+         f"Identity threshold: normalized, FAR target {100 * far:.0f} % on S1.", "",
          "| Scenario | seed | FRR | FAR T1 | FAR T2 | FAR T2 (K) | FAR T2 (amplitude rule) | "
          "H2 reduction [95 % CI] | H1 p | 2 attempts: FRR / FAR T2 | ID AUC vs T2 |",
          "|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -132,8 +136,8 @@ def report(rows: dict, sizes: dict, out: Path) -> str:
                      f"{r['h1_p']:.1g} |")
     L += ["", "✓ = H2 supported (the CI of the FAR-T2 reduction excludes 0)."]
     text = "\n".join(L) + "\n"
-    (out / "report.md").write_text(text, encoding="utf-8")
-    (out / "summary.json").write_text(json.dumps(
+    (out / f"report{suffix}.md").write_text(text, encoding="utf-8")
+    (out / f"summary{suffix}.json").write_text(json.dumps(
         {"scenarios": {f"{k[0]}/{k[1]}": v for k, v in rows.items()},
          "sizes": {f"{k[0]}/{k[1]}": v for k, v in sizes.items()}}, indent=2), encoding="utf-8")
     return text
@@ -148,9 +152,13 @@ def main() -> int:
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="first seed only, no sample-size study")
+    ap.add_argument("--id-far", type=float, default=None,
+                    help="FAR target of the identity threshold (default: the operating point); "
+                         "reuses the cohorts, separate eval folder and report")
     a = ap.parse_args()
     seeds = a.seeds[:1] if a.quick else a.seeds
-    data, ev = a.out / "cohorts", a.out / "eval"
+    data = a.out / "cohorts"
+    ev = a.out / ("eval" if a.id_far is None else f"eval_far{round(100 * a.id_far)}")
     jobs = [(name, s, 20, cfg, str(data / f"{name}_s{s}"))
             for name, cfg in SCENARIOS.items() for s in seeds]
     if not a.quick:
@@ -158,7 +166,7 @@ def main() -> int:
                      str(data / f"{SIZE_SCENARIO}_n40")))
     with ProcessPoolExecutor(a.jobs) as pool:
         list(pool.map(_cohort, jobs))
-        evals = [(str(data / f"{n}_s{s}"), str(ev / f"{n}_s{s}"), a.boot)
+        evals = [(str(data / f"{n}_s{s}"), str(ev / f"{n}_s{s}"), a.boot, a.id_far)
                  for n in SCENARIOS for s in seeds]
         size_keys = []
         if not a.quick:
@@ -166,13 +174,13 @@ def main() -> int:
             for n in SIZES:
                 for k in range(1 if n == 40 else SUBSETS):
                     root = big if n == 40 else _subset(big, data / f"n{n}_{k}", n, seed=k)
-                    evals.append((str(root), str(ev / f"n{n}_{k}"), a.boot))
+                    evals.append((str(root), str(ev / f"n{n}_{k}"), a.boot, a.id_far))
                     size_keys.append((n, k))
         results = list(pool.map(_evaluate, evals))
     keys = [(n, s) for n in SCENARIOS for s in seeds]
     rows = {k: _row(r) for k, r in zip(keys, results[:len(keys)])}
     sizes = {k: _row(r) for k, r in zip(size_keys, results[len(keys):])}
-    print(report(rows, sizes, a.out))
+    print(report(rows, sizes, a.out, a.id_far))
     return 0
 
 

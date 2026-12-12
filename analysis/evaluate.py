@@ -47,7 +47,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock.biometrics import enroll  # noqa: E402
 from neurolock.identity import (  # noqa: E402
-    BackgroundSet, block_features, fit_identity, global_z_cut,
+    Z_FAR_TARGET, BackgroundSet, block_features, fit_identity, global_z_cut,
 )
 from neurolock.decision import ACCEPT  # noqa: E402
 from neurolock.quality import OK, expected_markers  # noqa: E402
@@ -120,7 +120,8 @@ def load_study(root: Path) -> tuple[dict[str, list[Path]], list[AuthBlock], list
     return enroll_dirs, blocks, notes
 
 
-def build_templates(enroll_dirs: dict[str, list[Path]], n_blocks: Optional[int] = None):
+def build_templates(enroll_dirs: dict[str, list[Path]], n_blocks: Optional[int] = None,
+                    id_far: float = Z_FAR_TARGET):
     """Plantilla por participante con sus bloques S1 válidos (los primeros
     n_blocks si se indica).  None = fallo de enrolamiento (FTE)."""
     templates, info, own = {}, {}, {}
@@ -142,7 +143,7 @@ def build_templates(enroll_dirs: dict[str, list[Path]], n_blocks: Optional[int] 
             templates[subj] = None
             info[subj] = {"blocks": len(all_blocks), "used": 0, "error": str(exc)}
     return templates, info, IdentityProvider(
-        {s: f for s, f in own.items() if templates.get(s) is not None})
+        {s: f for s, f in own.items() if templates.get(s) is not None}, id_far)
 
 
 class IdentityProvider:
@@ -150,12 +151,12 @@ class IdentityProvider:
     demás participantes del estudio; el atacante de cada intento se excluye
     del fondo y del umbral (no estaba en la base de datos)."""
 
-    def __init__(self, own: dict[str, list]):
+    def __init__(self, own: dict[str, list], far: float = Z_FAR_TARGET):
         self.own = own
         self.background = BackgroundSet({s: [X[t] for X, t in f] for s, f in own.items()})
         self._cache: dict = {}
         try:        # global cut from everyone's S1 (operating point, §9.2)
-            self.z_cut = global_z_cut(own, self.background)
+            self.z_cut = global_z_cut(own, self.background, far)
         except ValueError as exc:
             logger.warning("No global identity cut: %s", exc)
             self.z_cut = None
@@ -497,12 +498,20 @@ def plot_rocs(out: Path, rocs: dict) -> None:
 
 
 def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
-             sensitivity: bool = True) -> dict:
+             sensitivity: bool = True, id_far: float = None) -> dict:
+    """id_far: FAR target of the identity threshold on S1 (default: the
+    operating point, neurolock.identity.Z_FAR_TARGET)."""
+    return _evaluate(root, out, n_boot, seed, sensitivity,
+                     Z_FAR_TARGET if id_far is None else id_far)
+
+
+def _evaluate(root: Path, out: Path, n_boot: int, seed: int,
+              sensitivity: bool, id_far: float) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     enroll_dirs, blocks, notes = load_study(root)
     if not enroll_dirs:
         raise SystemExit(f"No S1 enrollment sessions under {root}")
-    templates, tpl_info, ident = build_templates(enroll_dirs)
+    templates, tpl_info, ident = build_templates(enroll_dirs, id_far=id_far)
     rows = score_attempts(blocks, templates, identity=ident)
     if not any(not r["fta"] for r in rows):
         fte = {k: v.get("error", "") for k, v in tpl_info.items() if "error" in v}
@@ -524,7 +533,7 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
         sens["5 repetitions / decision (main)"] = metrics
         n_min = min((i["used"] for i in tpl_info.values() if i["used"]), default=0)
         for nb in range(2, n_min):
-            tpl_nb, _, ident_nb = build_templates(enroll_dirs, n_blocks=nb)
+            tpl_nb, _, ident_nb = build_templates(enroll_dirs, n_blocks=nb, id_far=id_far)
             sens[f"{nb} enrollment blocks"] = compute_metrics(
                 score_attempts(blocks, tpl_nb, identity=ident_nb))
 
@@ -542,7 +551,7 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
               "attempts_policy": {"max_attempts": MAX_ATTEMPTS, "metrics": tx_metrics,
                                   "ci95": tx_ci},
               "sensitivity": sens, "templates": tpl_info, "notes": notes,
-              "n_bootstrap": n_boot, "seed": seed}
+              "n_bootstrap": n_boot, "seed": seed, "id_far_target": id_far}
     (out / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     write_report(out, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot, h1,
                  (tx, tx_metrics, tx_ci))
@@ -557,9 +566,11 @@ def main() -> int:
     ap.add_argument("--boot", type=int, default=2000, help="bootstrap resamples (0 = none)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--no-sensitivity", action="store_true")
+    ap.add_argument("--id-far", type=float, default=None,
+                    help=f"FAR target of the identity threshold on S1 (default {Z_FAR_TARGET})")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
-    evaluate(args.logs, args.out, args.boot, args.seed, not args.no_sensitivity)
+    evaluate(args.logs, args.out, args.boot, args.seed, not args.no_sensitivity, args.id_far)
     print((args.out / "report.md").read_text(encoding="utf-8"))
     return 0
 

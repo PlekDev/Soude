@@ -156,6 +156,8 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 
 `evaluate.py` reproduce las cifras del experimento: K + ID con FRR 28,6 / 32,4 % y FAR-T2 13,8 / 13,3 %; H2 +34,2 puntos [19,8–47,5] y +21,8 [8,3–34,3]. En la semilla 1, la reducción frente a la regla de amplitud es menor porque la regla acepta menos (35 %) a costa de rechazar al 65 % de los genuinos.
 
+**Objetivo del 30 % (escenarios pesimistas, `analysis/scenarios.py --id-far 0.30`):** frente al 20 %, baja el FRR entre 1 y 8 puntos, sube el FAR-T2 entre 3 y 8, y H2 deja de apoyarse en 3 de 10 cohortes (1 de 10 con el 20 %). No compensa: se mantiene el 20 %. Con más deriva entre días, el rechazo de genuinos viene casi todo de K (K solo rechaza 40–45 %), así que ningún umbral de ID lo corrige. Si el FRR real sale alto, las palancas son más bloques de enrolamiento, actualizar la plantilla entre sesiones o revisar el umbral del SPRT; cualquiera se decide antes de congelar.
+
 ### 9.3. B: ¿veto o informativo? — **decidido: secundario**
 
 **Decisión (2026-12-12):** B no forma parte del sistema principal ni veta en el producto (`SOUDE_B_VETO` queda como opción explícita, desactivada por defecto). Se sigue calculando y registrando; en el análisis, K + B se reporta como sistema secundario y el AUC del puntaje B como comparación. Motivo: en simulación mejora poco a K (FAR-T2 25 / 23 % contra 33 / 26 %) y su función, verificar que la respuesta es de la persona, la cumple mejor ID (AUC frente a T2 0,90 contra 0,80–0,84).

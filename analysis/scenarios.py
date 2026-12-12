@@ -52,7 +52,7 @@ SUBSETS = 3                     # random subsets per size (< 40)
 
 
 def _cohort(args):
-    name, seed, n, cfg, out = args
+    name, seed, n, cfg, out, n_enroll = args
     import logging
     logging.basicConfig(level=logging.ERROR)
     from simulate_cohort import run_cohort
@@ -61,7 +61,7 @@ def _cohort(args):
         if out.exists():
             shutil.rmtree(out)
         run_cohort(n, out, seed=seed, base_noise=cfg["noise"], verbose=False,
-                   individuality=cfg["individuality"], drift=cfg["drift"])
+                   individuality=cfg["individuality"], drift=cfg["drift"], n_enroll=n_enroll)
     return str(out)
 
 
@@ -106,13 +106,16 @@ def _pct(x):
     return "—" if x is None or x != x else f"{100 * x:.0f} %"
 
 
-def report(rows: dict, sizes: dict, out: Path, id_far: float | None = None) -> str:
+def report(rows: dict, sizes: dict, out: Path, id_far: float | None = None,
+           n_enroll: int = 4) -> str:
     from neurolock.identity import Z_FAR_TARGET
     far = Z_FAR_TARGET if id_far is None else id_far
-    suffix = "" if id_far is None else f"_far{round(100 * id_far)}"
+    suffix = ("" if id_far is None else f"_far{round(100 * id_far)}") + \
+        ("" if n_enroll == 4 else f"_e{n_enroll}")
     L = ["> **SIMULATED DATA.** How the analysis responds to worse assumptions; not a "
          "result of the study.", "", "# Pessimistic scenarios — primary system K + ID", "",
-         f"Identity threshold: normalized, FAR target {100 * far:.0f} % on S1.", "",
+         f"Identity threshold: normalized, FAR target {100 * far:.0f} % on S1. "
+         f"Enrollment: {n_enroll} valid S1 blocks.", "",
          "| Scenario | seed | FRR | FAR T1 | FAR T2 | FAR T2 (K) | FAR T2 (amplitude rule) | "
          "H2 reduction [95 % CI] | H1 p | 2 attempts: FRR / FAR T2 | ID AUC vs T2 |",
          "|---|---|---|---|---|---|---|---|---|---|---|"]
@@ -152,24 +155,29 @@ def main() -> int:
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="first seed only, no sample-size study")
+    ap.add_argument("--enroll", type=int, default=4,
+                    help="valid S1 enrollment blocks (protocol: 4); other values use their "
+                         "own cohorts and skip the sample-size study")
     ap.add_argument("--id-far", type=float, default=None,
                     help="FAR target of the identity threshold (default: the operating point); "
                          "reuses the cohorts, separate eval folder and report")
     a = ap.parse_args()
     seeds = a.seeds[:1] if a.quick else a.seeds
-    data = a.out / "cohorts"
-    ev = a.out / ("eval" if a.id_far is None else f"eval_far{round(100 * a.id_far)}")
-    jobs = [(name, s, 20, cfg, str(data / f"{name}_s{s}"))
+    sizes_study = not a.quick and a.enroll == 4
+    data = a.out / ("cohorts" if a.enroll == 4 else f"cohorts_e{a.enroll}")
+    ev = a.out / (("eval" if a.id_far is None else f"eval_far{round(100 * a.id_far)}")
+                  + ("" if a.enroll == 4 else f"_e{a.enroll}"))
+    jobs = [(name, s, 20, cfg, str(data / f"{name}_s{s}"), a.enroll)
             for name, cfg in SCENARIOS.items() for s in seeds]
-    if not a.quick:
+    if sizes_study:
         jobs.append((SIZE_SCENARIO, 100, 40, SCENARIOS[SIZE_SCENARIO],
-                     str(data / f"{SIZE_SCENARIO}_n40")))
+                     str(data / f"{SIZE_SCENARIO}_n40"), a.enroll))
     with ProcessPoolExecutor(a.jobs) as pool:
         list(pool.map(_cohort, jobs))
         evals = [(str(data / f"{n}_s{s}"), str(ev / f"{n}_s{s}"), a.boot, a.id_far)
                  for n in SCENARIOS for s in seeds]
         size_keys = []
-        if not a.quick:
+        if sizes_study:
             big = data / f"{SIZE_SCENARIO}_n40"
             for n in SIZES:
                 for k in range(1 if n == 40 else SUBSETS):
@@ -180,7 +188,7 @@ def main() -> int:
     keys = [(n, s) for n in SCENARIOS for s in seeds]
     rows = {k: _row(r) for k, r in zip(keys, results[:len(keys)])}
     sizes = {k: _row(r) for k, r in zip(size_keys, results[len(keys):])}
-    print(report(rows, sizes, a.out, a.id_far))
+    print(report(rows, sizes, a.out, a.id_far, a.enroll))
     return 0
 
 

@@ -158,6 +158,18 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 
 **Objetivo del 30 % (escenarios pesimistas, `analysis/scenarios.py --id-far 0.30`):** frente al 20 %, baja el FRR entre 1 y 8 puntos, sube el FAR-T2 entre 3 y 8, y H2 deja de apoyarse en 3 de 10 cohortes (1 de 10 con el 20 %). No compensa: se mantiene el 20 %. Con más deriva entre días, el rechazo de genuinos viene casi todo de K (K solo rechaza 40–45 %), así que ningún umbral de ID lo corrige. Si el FRR real sale alto, las palancas son más bloques de enrolamiento, actualizar la plantilla entre sesiones o revisar el umbral del SPRT; cualquiera se decide antes de congelar.
 
+**6 bloques de enrolamiento en vez de 4 (`analysis/scenarios.py --enroll 6`, umbral del 20 %):**
+
+| Escenario | FRR K + ID (4 → 6) | FRR solo K (4 → 6) | FAR-T2 (4 → 6) | H2 apoyada (4 → 6) |
+|---|---|---|---|---|
+| Base | 35/29 → 21/23 % | 27/27 → 13/17 % | 13/14 → 15/14 % | 2/2 → 2/2 |
+| Personas más parecidas | 52/51 → 49/41 % | 23/19 → 12/16 % | 15/16 → 17/16 % | 2/2 → 2/2 |
+| Más deriva entre días | 51/43 → 60/53 % | 45/40 → 42/39 % | 10/12 → 13/12 % | 1/2 → 2/2 |
+| Ambas | 74/67 → 77/73 % | 46/40 → 47/32 % | 11/15 → 13/16 % | 2/2 → 2/2 |
+| Ambas + ruido 2,0 | 84/81 → 79/73 % | 66/64 → 64/43 % | 9/11 → 11/11 % | 2/2 → 2/2 |
+
+Con poca deriva entre días, 6 bloques bajan el FRR unos 10 puntos (sobre todo por K). Con mucha deriva lo suben unos 9: los bloques extra son del mismo día y el modelo de identidad se ajusta a S1 (su AUC frente a T2 baja). H2 se apoya en 10 de 10 cohortes y el FAR-T2 sube como mucho 3 puntos; S1 dura unos 5 min más. Las cohortes de 4 y 6 bloques comparten personas pero no los sorteos de S2/S3. **Pendiente de decidir:** pasar a 6 en el protocolo antes del envío, o mantener 4 y medir la deriva real entre días con una persona del equipo antes de congelar.
+
 ### 9.3. B: ¿veto o informativo? — **decidido: secundario**
 
 **Decisión (2026-12-12):** B no forma parte del sistema principal ni veta en el producto (`SOUDE_B_VETO` queda como opción explícita, desactivada por defecto). Se sigue calculando y registrando; en el análisis, K + B se reporta como sistema secundario y el AUC del puntaje B como comparación. Motivo: en simulación mejora poco a K (FAR-T2 25 / 23 % contra 33 / 26 %) y su función, verificar que la respuesta es de la persona, la cumple mejor ID (AUC frente a T2 0,90 contra 0,80–0,84).

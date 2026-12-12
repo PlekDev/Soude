@@ -46,6 +46,13 @@ def test_t2_pairs_are_weighted_by_both_participants():
     assert np.isnan(compute_metrics(rows, {"A": 0, "B": 1, "C": 1})["K/FAR_T2"])
 
 
+def test_t1_weighted_by_recorded_impostor():
+    rows = [_att("T1", "A", True, "X"), _att("T1", "A", False)]      # 2nd: impostor unknown
+    assert compute_metrics(rows)["K/FAR_T1"] == 0.5
+    assert compute_metrics(rows, {"A": 1, "X": 0})["K/FAR_T1"] == 0.0   # X not drawn
+    assert compute_metrics(rows, {"A": 1, "X": 3})["K/FAR_T1"] == 0.75
+
+
 def test_roc_known_cases():
     r = roc(np.array([2.0, 3.0, 4.0]), np.array([-1.0, 0.0, 1.0]))
     assert r["auc"] == 1.0 and r["eer"] == 0.0
@@ -62,6 +69,10 @@ def test_end_to_end_simulated_cohort(tmp_path):
     # 3 participants × S2,S3 × 1 genuine block; T1 one per session; T2 = genuine × 2 others
     assert (m["n/genuine"], m["n/T1"], m["n/T2"]) == (6, 6, 12)
     assert m["FTA"] == 0.0 and res["simulated"]
+    import csv
+    t1 = [r for r in csv.DictReader(open(out / "attempts.csv")) if r["kind"] == "T1"]
+    ids = {p["subject_id"] for p in truth["participants"]}
+    assert all(r["attacker"] in ids and r["attacker"] != r["claimed"] for r in t1)
     # the amplitude rule cannot tell an informed impostor from the owner: same blocks
     assert res["roc"]["baseline/T2"]["auc"] == pytest.approx(0.5)
     # templates only from S1: each used its 3 enrollment blocks

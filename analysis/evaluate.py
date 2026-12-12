@@ -15,6 +15,8 @@ Diseño (sin fuga de información):
                conoce y atiende la contraseña pero no es el dueño
   * Sistemas (ablación §3.4): baseline (regla de amplitud), K (clasificador +
     SPRT), K+B (K con veto de la plantilla biométrica).
+  * T1 usa ``impostor_id`` (quién hizo el bloque) cuando está registrado:
+    ese intento pesa c_i·c_impostor en el bootstrap; sin él, solo c_i.
   * Métricas: FRR, FAR-T1, FAR-T2 (sobre bloques que pasaron la compuerta),
     FTA (fallo de adquisición: RETRY/ABORT), FTE (fallo de enrolamiento),
     tiempo de decisión del SPRT y, como cota OPTIMISTA, AUC/EER por barrido
@@ -70,6 +72,7 @@ class AuthBlock:
     pipe: Optional[AuthenticationPipeline]   # processed, gate assessed
     verdict: str
     simulated: bool
+    impostor_id: str = ""           # who sat an impostor_naive block, if recorded
 
 
 def _excluded(meta: dict) -> bool:
@@ -107,7 +110,8 @@ def load_study(root: Path) -> tuple[dict[str, list[Path]], list[AuthBlock], list
         pipe.ingest_raw(recs)
         q = pipe.assess_quality(expected_markers(meta["paradigm"]))
         blocks.append(AuthBlock(d, subj, meta["session_number"], kind, targets, recs, pipe,
-                                q.verdict, meta["device"].get("type") == "SimulatedParticipant"))
+                                q.verdict, meta["device"].get("type") == "SimulatedParticipant",
+                                meta.get("impostor_id") or ""))
     return enroll_dirs, blocks, notes
 
 
@@ -155,7 +159,7 @@ def score_attempts(blocks: list[AuthBlock], templates: dict, reps: Optional[int]
         if verdict != OK:                                   # failure to acquire
             if templates.get(b.subject) is not None:
                 rows.append({**common, "kind": kind, "claimed": b.subject,
-                             "attacker": b.subject if kind == "genuine" else "",
+                             "attacker": b.subject if kind == "genuine" else b.impostor_id,
                              "fta": True, "verdict": verdict})
             continue
         br = base.evaluate()                                # baseline: no template
@@ -171,7 +175,7 @@ def score_attempts(blocks: list[AuthBlock], templates: dict, reps: Optional[int]
                 continue
             r = base.with_template(tpl, b_veto=True).evaluate()
             rows.append({**common, "kind": k, "claimed": owner,
-                         "attacker": b.subject if k != "T1" else "",
+                         "attacker": b.subject if k != "T1" else b.impostor_id,
                          "fta": False, "verdict": OK,
                          "baseline_accept": br.decision == ACCEPT,
                          "k_accept": r.sprt_state == ACCEPT,
@@ -189,7 +193,7 @@ def _weights(rows: list[dict], counts: Optional[dict]) -> np.ndarray:
     w = []
     for r in rows:
         c = counts.get(r["claimed"], 0)
-        if r["kind"] == "T2":
+        if r["kind"] in ("T2", "T1") and r["attacker"]:   # T1: impostor_id when recorded
             c *= counts.get(r["attacker"], 0)
         w.append(c)
     return np.asarray(w, float)
@@ -294,7 +298,7 @@ def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simu
           f"quality-gate failures (FTA) {n_fta}", "",
           "Thresholds fixed before evaluation: SPRT α/β (policy), B threshold from S1 "
           "leave-one-block-out. 95 % CI: participant bootstrap "
-          f"({n_boot} resamples; T2 pairs weighted c_i·c_j).", "",
+          f"({n_boot} resamples; T2 pairs and T1 with a recorded impostor weighted c_i·c_j).", "",
           "## Operating point", "",
           f"| System | FRR (n={metrics['n/genuine']}) | FAR T1 naive (n={metrics['n/T1']}) | "
           f"FAR T2 informed (n={metrics['n/T2']}) |", "|---|---|---|---|"]

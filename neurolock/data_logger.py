@@ -49,7 +49,8 @@ INDEX_FIELDS = ["session_id", "subject_id", "session_number", "block_type", "sta
 class SessionLogger:
     def __init__(self, subject_id: str, session_number: int, block_type: str,
                  session_id: Optional[str] = None, log_dir: Optional[Path] = None,
-                 started_at: Optional[datetime] = None, write_continuous: bool = True):
+                 started_at: Optional[datetime] = None, write_continuous: bool = True,
+                 impostor_id: Optional[str] = None):
         """started_at: only for simulated / imported data (default: now).
         write_continuous=False skips continuous.npz / eeg.csv (simulations)."""
         self._write_cont = write_continuous
@@ -60,6 +61,16 @@ class SessionLogger:
             raise ValueError(f"block_type must be one of {schema.BLOCK_TYPES}")
         if not 1 <= int(session_number) <= 3:
             raise ValueError("session_number must be 1–3")
+        # impostor_naive: subject_id is the CLAIMED identity (template attacked);
+        # impostor_id is who actually sat the block (pseudonym).
+        if impostor_id is not None:
+            if block_type != "impostor_naive":
+                raise ValueError("impostor_id is only for impostor_naive blocks")
+            if not schema.is_valid_pseudonym(impostor_id):
+                raise ValueError("impostor_id must be a pseudonym (letters, digits, '-', '_')")
+            if impostor_id == subject_id:
+                raise ValueError("impostor_id must differ from the claimed subject")
+        self.impostor_id = impostor_id
         self.subject_id = subject_id
         self.session_number = int(session_number)
         self.block_type = block_type
@@ -157,6 +168,7 @@ class SessionLogger:
             "subject_id": self.subject_id,
             "session_number": self.session_number,
             "block_type": self.block_type,
+            "impostor_id": self.impostor_id,
             "started_at": self._started_at,
             "ended_at": ((self._clock + timedelta(seconds=60)).astimezone()
                          .isoformat(timespec="milliseconds") if self._clock else schema.utc_now()),
@@ -263,7 +275,8 @@ class SessionLogger:
         res, q = meta["result"], meta["quality"]
         lines = ["=" * 60, f"SOUDE SESSION — {meta['session_id']}", "=" * 60,
                  f"Subject:         {meta['subject_id']}   session {meta['session_number']}",
-                 f"Block type:      {meta['block_type']}",
+                 f"Block type:      {meta['block_type']}"
+                 + (f"   (impostor: {meta['impostor_id']})" if meta.get("impostor_id") else ""),
                  f"Software:        {meta['software']['git_commit'][:12]}"
                  f"{' (uncommitted changes)' if meta['software']['git_dirty'] else ''}",
                  f"Quality:         {q['verdict']}  rejected {q['rejected_ratio']:.0%}  {q['reasons']}",

@@ -151,6 +151,14 @@ def validate(meta: dict) -> None:
     res = meta["result"]
     if res.get("decision") not in DECISIONS:
         errors.append(f"result.decision must be one of {DECISIONS}")
+    imp = meta.get("impostor_id")              # optional (absent in older sessions)
+    if imp is not None:
+        if meta["block_type"] != "impostor_naive":
+            errors.append("impostor_id is only for impostor_naive blocks")
+        elif not is_valid_pseudonym(imp):
+            errors.append("impostor_id must be a pseudonym")
+        elif imp == meta["subject_id"]:
+            errors.append("impostor_id must differ from subject_id (the claimed identity)")
     if meta["block_type"] == "enrollment" and res.get("decision") != "NONE":
         errors.append("enrollment blocks carry no decision (result.decision = 'NONE')")
     if meta["block_type"] != "enrollment" and res.get("decision") == "NONE":

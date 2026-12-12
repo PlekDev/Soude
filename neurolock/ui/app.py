@@ -944,6 +944,26 @@ class HomeScreen(QWidget):
                 widget.setToolTip("genuine = the enrolled participant · impostor_naive = "
                                   "someone who does not know the password")
                 self.block_combo = widget
+        lbl = QLabel("IMPOSTOR", self)
+        lbl.setStyleSheet(lbl_style)
+        self.impostor_edit = QLineEdit(self)
+        self.impostor_edit.setPlaceholderText("who sits the block")
+        self.impostor_edit.setMaxLength(32)
+        self.impostor_edit.setFixedWidth(150)
+        self.impostor_edit.setStyleSheet(field_style)
+        self.impostor_edit.setToolTip("Pseudonym of the person attempting as an impostor "
+                                      "(SUBJECT is the identity they claim)")
+        sess.addWidget(lbl)
+        sess.addWidget(self.impostor_edit)
+
+        def _block_changed(kind: str):
+            on = kind == "impostor_naive"
+            self.impostor_edit.setEnabled(on)
+            lbl.setEnabled(on)
+            if not on:
+                self.impostor_edit.clear()
+        self.block_combo.currentTextChanged.connect(_block_changed)
+        _block_changed(self.block_combo.currentText())
         sess.addStretch()
         layout.addLayout(sess)
 
@@ -1245,8 +1265,18 @@ class MainWindow(QMainWindow):
                                 f"{self._template.subject_id} (use BLOCK = impostor_naive for "
                                 f"impostor attempts).")
             return None
+        block = h.block_combo.currentText()
+        impostor = h.impostor_edit.text().strip() or None
+        if block == "impostor_naive":
+            # Who actually sits the block: needed to treat impostors as
+            # participants in the evaluation (bootstrap).
+            if not is_valid_pseudonym(impostor or "") or impostor == subject:
+                QMessageBox.warning(self, "Session",
+                                    "Impostor block: enter the impostor's pseudonym "
+                                    "(different from the claimed SUBJECT).")
+                return None
         return {"subject_id": subject, "session_number": h.session_spin.value(),
-                "block_type": h.block_combo.currentText()}
+                "block_type": block, "impostor_id": impostor}
 
     def _refresh_template_status(self):
         self._home_screen.set_template_status(

@@ -101,3 +101,23 @@ def test_processing_change_is_detected(tmp_path):
     (d / "session.json").write_text(json.dumps(meta))
     with pytest.raises(ValueError, match="processing"):
         reanalyze(d)
+
+
+def test_impostor_id(tmp_path):
+    with pytest.raises(ValueError):
+        SessionLogger("P01", 2, "genuine", impostor_id="P02")          # only impostor blocks
+    with pytest.raises(ValueError):
+        SessionLogger("P01", 2, "impostor_naive", impostor_id="P01")   # not the claimed subject
+    with pytest.raises(ValueError):
+        SessionLogger("P01", 2, "impostor_naive", impostor_id="Ana López")
+    pipe = AuthenticationPipeline(None, target_ids=TARGETS, b_veto=False)
+    pipe.ingest_raw(_records(30))
+    log = SessionLogger("P01", 2, "impostor_naive", log_dir=tmp_path, impostor_id="P07")
+    log.save(pipe, ParadigmConfig(), result=pipe.evaluate())
+    meta, _, _ = load_session(log.session_dir)
+    assert meta["subject_id"] == "P01" and meta["impostor_id"] == "P07"
+    for bad in ({"impostor_id": "P01"}, {"block_type": "genuine"}):
+        with pytest.raises(ValueError):
+            validate(dict(meta, **bad))
+    legacy = {k: v for k, v in meta.items() if k != "impostor_id"}   # older sessions
+    validate(legacy)

@@ -188,7 +188,7 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
     def defect():
         return DEFECTS[int(rng.integers(len(DEFECTS)))] if rng.random() < defect_rate else None
 
-    def save(eng, p, s_num, kind, clock, template=None):
+    def save(eng, p, s_num, kind, clock, template=None, impostor_id=None):
         pipe = AuthenticationPipeline(eng, target_ids=PASSWORD, template=template, b_veto=False)
         result = None
         if kind == "enrollment":
@@ -197,7 +197,7 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
         else:
             result = pipe.evaluate(expected)
         SessionLogger(p.subject_id, s_num, kind, log_dir=out, started_at=clock,
-                      write_continuous=continuous).save(
+                      write_continuous=continuous, impostor_id=impostor_id).save(
             pipe, cfg, engine=eng, result=result)
         return pipe, result
 
@@ -234,7 +234,8 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
             guess = list(rng.choice([i for i in range(N_IMAGES) if i not in PASSWORD], 3,
                                     replace=False))
             _, r = save(simulate_block(rng, other, session_state(rng, other), guess, defect()),
-                        p, s_num, "impostor_naive", clock, template)
+                        p, s_num, "impostor_naive", clock, template,
+                        impostor_id=other.subject_id if other is not p else None)
             log.append(f"{p.subject_id} S{s_num} impostor_naive ({other.subject_id}): {r.decision}")
         if verbose:
             print(f"{p.subject_id}: template {'OK' if template else 'FAILED'}", flush=True)

@@ -1,6 +1,6 @@
 """
 app.py — Soude Main Application (PyQt6)
-High-speed stimulus display, enrollment wizard, and vault screen.
+High-speed stimulus display, enrollment (password + biometric) and results.
 Sub-team 3 (UX/UI) owns this file.
 """
 
@@ -748,7 +748,6 @@ class StimulusScreen(QWidget):
 class ResultScreen(QWidget):
     sig_retry      = pyqtSignal()
     sig_back       = pyqtSignal()
-    sig_open_vault = pyqtSignal()   # emitted only when granted
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -794,15 +793,12 @@ class ResultScreen(QWidget):
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(10)
-        self._btn_retry      = GlowButton("RETRY", Colors.ACCENT)
+        self._btn_retry      = GlowButton("SCAN AGAIN", Colors.ACCENT)
         self._btn_back       = GlowButton("BACK", Colors.TEXT_LO)
-        self._btn_open_vault = GlowButton("OPEN VAULT", Colors.SUCCESS)
         self._btn_retry.clicked.connect(self._on_retry)
         self._btn_back.clicked.connect(self._on_back)
-        self._btn_open_vault.clicked.connect(self._on_open_vault)
         btn_row.addWidget(self._btn_back)
         btn_row.addWidget(self._btn_retry)
-        btn_row.addWidget(self._btn_open_vault)
         left.addLayout(btn_row)
 
         outer.addLayout(left, stretch=0)
@@ -827,9 +823,29 @@ class ResultScreen(QWidget):
         self._erp_viewer.stop_live()
         self.sig_back.emit()
 
-    def _on_open_vault(self):
-        self._erp_viewer.stop_live()
-        self.sig_open_vault.emit()
+    @staticmethod
+    def _format_details(r: AuthResult) -> str:
+        """Every number behind the decision, so a result can be judged."""
+        if r.decision == "RETRY":
+            # No decision was made: the metrics would be zeros, show the cause.
+            return (f"No decision — {r.message}\n\n"
+                    f"Epochs: {r.n_target} target / {r.n_nontarget} non-target clean, "
+                    f"{r.n_rejected} rejected\n\nCheck electrode contact and try again.")
+        method = {"baseline": "amplitude rule (no template)",
+                  "sprt": "knowledge score (SPRT)",
+                  "sprt+template": "knowledge (SPRT) + identity template"}.get(r.method, r.method)
+        lines = [f"Decision: {r.decision}   ·   {method}", ""]
+        if r.method.startswith("sprt") and r.log_lr is not None:
+            lines.append(f"K  SPRT {r.sprt_state}: log LR {r.log_lr:+.2f} "
+                         f"after {r.n_evidence_epochs} password epochs")
+        if r.b_score is not None:
+            ok = "≥" if r.b_score >= (r.b_threshold or 0.0) else "<"
+            lines.append(f"B  identity {r.b_score:+.2f} {ok} threshold {r.b_threshold:.2f}")
+        lines.append(f"ΔP300 {r.delta_uv:+.2f} µV   noise σ {r.pre_sigma_uv:.2f} µV   "
+                     f"SNR {r.snr_db:.1f} dB")
+        lines.append(f"Epochs: {r.n_target} target / {r.n_nontarget} non-target clean, "
+                     f"{r.n_rejected} rejected")
+        return "\n".join(lines)
 
     # ── Public API ─────────────────────────────────────────────────────────────
 
@@ -846,8 +862,6 @@ class ResultScreen(QWidget):
                 f"font-size: 32px; font-weight: 700; color: {Colors.SUCCESS}; "
                 f"font-family: 'Exo 2', 'Segoe UI', sans-serif; letter-spacing: 4px;"
             )
-            self._btn_open_vault.setVisible(True)
-            self._btn_retry.setVisible(False)
         else:
             self._icon.setText("✗")
             self._icon.setStyleSheet(
@@ -862,162 +876,14 @@ class ResultScreen(QWidget):
                 f"font-size: 32px; font-weight: 700; color: {Colors.DANGER}; "
                 f"font-family: 'Exo 2', 'Segoe UI', sans-serif; letter-spacing: 4px;"
             )
-            self._btn_open_vault.setVisible(False)
-            self._btn_retry.setVisible(True)
 
-        self._detail.setText(
-            f"{result.message}\n\n"
-            f"Target: {result.target_peak_uv:.2f} µV  |  "
-            f"Non-target: {result.nontarget_peak_uv:.2f} µV\n"
-            f"SNR: {result.snr_db:.1f} dB"
-        )
+        self._detail.setText(self._format_details(result))
 
         # Wire up and start the live ERP plot (refreshes every 400 ms so the
         # waveform appears to "settle" cinematically after the scan ends)
         if pipeline is not None:
             self._erp_viewer.set_pipeline(pipeline)
             self._erp_viewer.start_live(interval_ms=400)
-
-# ── Vault Screen ───────────────────────────────────────────────────────────────
-
-class VaultScreen(QWidget):
-    """
-    Displayed after a successful P300 authentication.
-    Shows a grid of password cards; each card has an eye-button to reveal/hide
-    the stored credential.
-    """
-    sig_lock = pyqtSignal()   # emitted when user locks vault and returns to home
-
-    # ── Example password vault entries ─────────────────────────────────────────
-    VAULT_ENTRIES = [
-        ("GitHub",         "Gr4p3_P1ck3r!2024"),
-        ("Gmail",          "S0lar_Fl4re#99"),
-        ("LinkedIn",       "ProN3tw0rk@2024"),
-        ("AWS Console",    "Cl0ud9!AWS_Root"),
-        ("Online Banking", "S3cur3B4nk#Vault"),
-        ("Netflix",        "B!ng3W4tch_2024"),
-        ("Wi-Fi Router",   "H0m3N3t_Adm1n!"),
-        ("Crypto Wallet",  "B1tc0in$H0DL999"),
-    ]
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setStyleSheet(f"background: {Colors.BG_DEEP};")
-
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(60, 36, 60, 36)
-        layout.setSpacing(14)
-
-        # ── Header ─────────────────────────────────────────────────────────────
-        header_row = QHBoxLayout()
-        accent_bar = QFrame(self)
-        accent_bar.setFixedSize(4, 36)
-        accent_bar.setStyleSheet(f"background: {Colors.SUCCESS}; border-radius: 2px;")
-        header_row.addWidget(accent_bar)
-        header_row.addSpacing(12)
-
-        title_lbl = QLabel("VAULT UNLOCKED", self)
-        title_lbl.setStyleSheet(
-            f"color: {Colors.SUCCESS}; font-size: 30px; font-weight: 800; "
-            f"font-family: 'Exo 2', 'Segoe UI', sans-serif; letter-spacing: 6px;"
-        )
-        shadow = QGraphicsDropShadowEffect(title_lbl)
-        shadow.setBlurRadius(28)
-        shadow.setColor(QColor(Colors.SUCCESS))
-        shadow.setOffset(0, 0)
-        title_lbl.setGraphicsEffect(shadow)
-        header_row.addWidget(title_lbl)
-        header_row.addStretch()
-        layout.addLayout(header_row)
-
-        sub_lbl = QLabel(
-            "Neural identity confirmed  —  your credentials are displayed below.", self
-        )
-        sub_lbl.setStyleSheet(
-            f"color: {Colors.TEXT_LO}; font-size: 12px; letter-spacing: 2px; "
-            f"font-family: 'Share Tech Mono', monospace;"
-        )
-        layout.addWidget(sub_lbl)
-        layout.addWidget(NeuralDivider())
-        layout.addSpacing(4)
-
-        # ── Password card grid (2 columns) ────────────────────────────────────
-        grid = QGridLayout()
-        grid.setSpacing(10)
-        for idx, (service, password) in enumerate(self.VAULT_ENTRIES):
-            card = self._make_card(service, password)
-            grid.addWidget(card, idx // 2, idx % 2)
-        layout.addLayout(grid)
-
-        layout.addStretch()
-        layout.addWidget(NeuralDivider())
-
-        # ── Footer ─────────────────────────────────────────────────────────────
-        footer_row = QHBoxLayout()
-        hint = QLabel("Click SHOW to reveal  •  Vault auto-locks on close", self)
-        hint.setStyleSheet(
-            f"color: {Colors.TEXT_LO}; font-size: 11px; "
-            f"font-family: 'Share Tech Mono', monospace;"
-        )
-        footer_row.addWidget(hint)
-        footer_row.addStretch()
-
-        btn_lock = GlowButton("LOCK VAULT", Colors.DANGER)
-        btn_lock.setFixedWidth(220)
-        btn_lock.clicked.connect(self.sig_lock)
-        footer_row.addWidget(btn_lock)
-        layout.addLayout(footer_row)
-
-    # ── Card builder ───────────────────────────────────────────────────────────
-
-    def _make_card(self, service: str, password: str) -> QFrame:
-        card = QFrame(self)
-        card.setStyleSheet(
-            f"QFrame {{ background: {Colors.BG_PANEL}; "
-            f"border: 1px solid {Colors.BORDER}; border-radius: 8px; }}"
-        )
-        cl = QVBoxLayout(card)
-        cl.setContentsMargins(16, 12, 16, 12)
-        cl.setSpacing(6)
-
-        svc_lbl = QLabel(service, card)
-        svc_lbl.setStyleSheet(
-            f"color: {Colors.TEXT_LO}; font-size: 11px; letter-spacing: 2px; "
-            f"font-family: 'Share Tech Mono', monospace; border: none; background: transparent;"
-        )
-        cl.addWidget(svc_lbl)
-
-        pw_row = QHBoxLayout()
-        pw_lbl = QLabel("••••••••••••••••", card)
-        pw_lbl.setStyleSheet(
-            f"color: {Colors.TEXT_HI}; font-size: 14px; font-weight: 600; "
-            f"font-family: 'Share Tech Mono', monospace; letter-spacing: 2px; "
-            f"border: none; background: transparent;"
-        )
-        pw_row.addWidget(pw_lbl, stretch=1)
-
-        eye_btn = QPushButton("SHOW", card)
-        eye_btn.setFixedSize(48, 26)
-        eye_btn.setStyleSheet(
-            f"QPushButton {{ background: transparent; border: 1px solid {Colors.BORDER}; "
-            f"border-radius: 3px; color: {Colors.TEXT_LO}; font-size: 9px; "
-            f"font-family: 'Share Tech Mono', monospace; letter-spacing: 1px; }}"
-            f"QPushButton:hover {{ border-color: {Colors.ACCENT}; color: {Colors.ACCENT}; }}"
-        )
-        # Closure-safe toggle
-        revealed = [False]
-        def _toggle(_, lbl=pw_lbl, pw=password, state=revealed, btn=eye_btn):
-            state[0] = not state[0]
-            lbl.setText(pw if state[0] else "••••••••••••••••")
-            btn.setText("HIDE" if state[0] else "SHOW")
-        eye_btn.clicked.connect(_toggle)
-        pw_row.addWidget(eye_btn)
-
-        cl.addLayout(pw_row)
-        return card
-
-
-# ── Enrollment Screen ──────────────────────────────────────────────────────────
 
 class EnrollmentScreen(QWidget):
     """
@@ -1469,24 +1335,18 @@ class MainWindow(QMainWindow):
         self._home_screen          = HomeScreen(self)
         self._stimulus_screen      = StimulusScreen(self)
         self._result_screen        = ResultScreen(self)
-        self._vault_screen         = VaultScreen(self)
         self._enrollment_screen    = EnrollmentScreen(self)
         self._signal_monitor_screen = SignalMonitorScreen(self._engine, self)
 
-        self._stack.addWidget(self._home_screen)            # 0
-        self._stack.addWidget(self._stimulus_screen)        # 1
-        self._stack.addWidget(self._result_screen)          # 2
-        self._stack.addWidget(self._vault_screen)           # 3
-        self._stack.addWidget(self._enrollment_screen)      # 4
-        self._stack.addWidget(self._signal_monitor_screen)  # 5
+        for screen in (self._home_screen, self._stimulus_screen, self._result_screen,
+                       self._enrollment_screen, self._signal_monitor_screen):
+            self._stack.addWidget(screen)
 
         self._home_screen.sig_start_auth.connect(self._start_authentication)
         self._home_screen.sig_enroll.connect(self._go_enrollment)
         self._home_screen.sig_monitor.connect(self._go_signal_monitor)
         self._result_screen.sig_retry.connect(self._start_authentication)
         self._result_screen.sig_back.connect(self._go_home)
-        self._result_screen.sig_open_vault.connect(self._open_vault)
-        self._vault_screen.sig_lock.connect(self._go_home)
         self._enrollment_screen.sig_confirmed.connect(self._on_enrollment_done)
         self._enrollment_screen.sig_biometric.connect(self._start_biometric_enrollment)
         self._home_screen.set_password_preview(self._password_ids)
@@ -1525,18 +1385,15 @@ class MainWindow(QMainWindow):
     def _go_home(self):
         # Pause the signal visualizer if it was running to save CPU
         self._signal_monitor_screen.visualizer.stop()
-        self._stack.setCurrentIndex(0)
+        self._stack.setCurrentWidget(self._home_screen)
 
     def _go_signal_monitor(self):
         self._signal_monitor_screen.visualizer.start()
-        self._stack.setCurrentIndex(5)
-
-    def _open_vault(self):
-        self._stack.setCurrentIndex(3)
+        self._stack.setCurrentWidget(self._signal_monitor_screen)
 
     def _go_enrollment(self):
         self._enrollment_screen.reset()
-        self._stack.setCurrentIndex(4)
+        self._stack.setCurrentWidget(self._enrollment_screen)
 
     def _refresh_template_status(self):
         self._home_screen.set_template_status(
@@ -1559,12 +1416,12 @@ class MainWindow(QMainWindow):
             if reply == QMessageBox.StandardButton.Yes:
                 self._start_biometric_enrollment(list(selected_ids))
             else:
-                self._stack.setCurrentIndex(0)
+                self._stack.setCurrentWidget(self._home_screen)
             return
         self._password_ids = selected_ids
         self._home_screen.set_password_preview(selected_ids)
         logger.info("Password enrolled: image IDs %s", selected_ids)
-        self._stack.setCurrentIndex(0)
+        self._stack.setCurrentWidget(self._home_screen)
 
     # ── Biometric enrollment (multi-block) ────────────────────────────────────
     @pyqtSlot(list)
@@ -1614,7 +1471,7 @@ class MainWindow(QMainWindow):
         n = len(st["blocks"]) + 1
         self._stimulus_screen.set_status(f"ENROLLMENT BLOCK {n}/{ENROLL_BLOCKS} — PREPARING…",
                                          Colors.TEXT_LO)
-        self._stack.setCurrentIndex(1)
+        self._stack.setCurrentWidget(self._stimulus_screen)
 
         self._enroll_worker = EnrollmentBlockWorker(self._engine, st["ids"])
         self._enroll_thread = QThread()
@@ -1717,7 +1574,7 @@ class MainWindow(QMainWindow):
             self._enroll_state["key"] = None      # don't keep the key around
         self._enroll_state = None
         self._sq_timer.start(1500)
-        self._stack.setCurrentIndex(0)
+        self._stack.setCurrentWidget(self._home_screen)
 
     def _update_signal_quality(self):
         try:
@@ -1753,7 +1610,7 @@ class MainWindow(QMainWindow):
 
         self._engine.clear_markers()
         self._stimulus_screen.set_status("PREPARING NEURAL SCAN…", Colors.TEXT_LO)
-        self._stack.setCurrentIndex(1)
+        self._stack.setCurrentWidget(self._stimulus_screen)
 
         self._worker = ParadigmWorker(self._engine, self._password_ids, self._template)
         self._paradigm_thread = QThread()
@@ -1780,7 +1637,7 @@ class MainWindow(QMainWindow):
         # Pass the pipeline so ResultScreen can drive the live ERP plot
         pipeline = self._worker.pipeline if self._worker else None
         self._result_screen.show_result(result, pipeline=pipeline)
-        self._stack.setCurrentIndex(2)
+        self._stack.setCurrentWidget(self._result_screen)
 
     def closeEvent(self, event):
         self._sq_timer.stop()

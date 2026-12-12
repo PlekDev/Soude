@@ -289,7 +289,7 @@ class AuthenticationPipeline:
 
         result = pipe.evaluate()
         if result.granted:
-            unlock_vault()
+            grant_access()
     """
 
     def __init__(self, engine: BrainEngine, target_ids: Optional[list[int]] = None,

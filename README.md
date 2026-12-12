@@ -2,7 +2,7 @@
 
 > **Your password is in your head. Literally.**
 
-Soude is a **P300 ERP-based authentication system** that verifies users with their own brainwaves using the [g.tec Unicorn Hybrid Black](https://www.unicorn-bi.com/) EEG headset (8 channels, 250 Hz). No keyboard, no passphrase — a brief brain scan against a set of mentally-selected images unlocks the vault.
+Soude is a **P300 ERP-based authentication system** that verifies users with their own brainwaves using the [g.tec Unicorn Hybrid Black](https://www.unicorn-bi.com/) EEG headset (8 channels, 250 Hz). No keyboard, no passphrase — a brief brain scan against a set of mentally-selected images authenticates the user.
 
 Born at the **Br41n.IO Hackathon** (team SOUDE); now under active development toward congress-grade results.
 
@@ -72,7 +72,7 @@ Python 3.10+. For real hardware, install the **g.tec Unicorn Suite** (Windows) �
 python run.py
 ```
 
-Without `UNICORN_SERIAL` the app uses `MockUnicorn` (synthetic pink-noise EEG with realistic injected P300s). Everything — enrollment, scan, vault, logging — works.
+Without `UNICORN_SERIAL` the app uses `MockUnicorn` (synthetic pink-noise EEG with realistic injected P300s). Everything — enrollment, biometric enrollment, scan, logging — works.
 
 ### Real headset
 

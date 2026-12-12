@@ -164,6 +164,20 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 
 Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (con el umbral normalizado del 20 %: +34,2 [19,8–47,5] y +21,8 [8,3–34,3] puntos). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
 
+**Escenarios pesimistas** (`analysis/scenarios.py`; 20 participantes, semillas 0 / 1, K + ID con el umbral normalizado del 20 %):
+
+| Escenario | FRR | FAR-T1 | FAR-T2 | H2 (IC excluye 0) | H1 p |
+|---|---|---|---|---|---|
+| Base | 35 / 29 % | 0 % | 13 / 14 % | sí / sí (límite inferior 0) | ≤ 7·10⁻⁶ |
+| Personas el doble de parecidas | 52 / 51 % | 0 % | 15 / 16 % | sí / sí | ≤ 1·10⁻⁶ |
+| Doble deriva entre días | 51 / 43 % | 0 % | 10 / 12 % | sí / **no** | ≤ 2·10⁻⁵ |
+| Ambas | 74 / 67 % | 0 % | 11 / 15 % | sí / sí | ≤ 3·10⁻⁶ |
+| Ambas + ruido 2,0 | 84 / 81 % | 0 % | 9 / 11 % | sí / sí | ≤ 1·10⁻⁵ |
+
+- H1 se sostiene en todos los escenarios y H2 en 9 de 10 cohortes. El FAR-T2 queda en 9–16 % gracias al umbral normalizado.
+- El costo de los supuestos peores recae en el FRR: con personas más parecidas y más deriva, el sistema rechaza a 7–8 de cada 10 genuinos. H2 puede apoyarse aunque el sistema sea poco usable, así que el artículo reporta FRR y FAR-T2 juntos.
+- Tamaño de muestra (escenario "ambas", cohorte de 40, subconjuntos aleatorios): el ancho del IC de H2 pasa de 23–30 puntos con 20 participantes a 21–23 con 30 y 19 con 40; H2 se apoyó en todos los subconjuntos. **Propuesta:** se mantiene 20 como mínimo y 30 como meta; 40 aporta poca precisión adicional para H2.
+
 ### 9.5. Tolerancias de la compuerta
 
 Confirmar los 20 ms y el 1 % con la medición de sincronía (`tools/measure_sync.py`: modo de tiempos y modo VEP), y los 5 epochs por clase y los 50 µV con la primera sesión técnica con el casco (sin participantes del estudio).

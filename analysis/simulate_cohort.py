@@ -85,32 +85,47 @@ class Person:
     noise_scale: float
 
 
-def make_person(rng, i: int, base_noise: float) -> Person:
+def make_person(rng, i: int, base_noise: float, individuality: float = 1.0) -> Person:
+    """individuality: 1 = default between-person differences; < 1 shrinks
+    every individual trait (amplitude, latency, width, topography, N2) toward
+    the population middle (0.5 = people twice as alike)."""
+    k = individuality
+
+    def u(a, b, size=None):
+        m = (a + b) / 2
+        return m + k * (rng.uniform(a, b, size) - m)
     return Person(
         subject_id=f"SIM{i:02d}",
-        p300_amp_uv=float(rng.uniform(3.0, 10.0)),
-        p300_latency_s=float(rng.uniform(0.30, 0.45)),
-        p300_sigma_s=float(rng.uniform(0.045, 0.075)),
-        p300_topo=list(P300_TOPO * rng.uniform(0.6, 1.4, 8)),
-        n2_amp_uv=float(rng.uniform(0.0, 4.0)),
-        n2_latency_s=float(rng.uniform(0.18, 0.26)),
-        n2_topo=list(N2_TOPO * rng.uniform(0.6, 1.4, 8)),
+        p300_amp_uv=float(u(3.0, 10.0)),
+        p300_latency_s=float(u(0.30, 0.45)),
+        p300_sigma_s=float(u(0.045, 0.075)),
+        p300_topo=list(P300_TOPO * u(0.6, 1.4, 8)),
+        n2_amp_uv=float(u(0.0, 4.0)),
+        n2_latency_s=float(u(0.18, 0.26)),
+        n2_topo=list(N2_TOPO * u(0.6, 1.4, 8)),
         noise_scale=float(base_noise * rng.uniform(0.7, 1.3)),
     )
 
 
-def session_state(rng, p: Person) -> dict:
-    """Variación entre días (colocación, estado del participante)."""
-    return {"amp": rng.uniform(0.8, 1.1), "lat": rng.normal(0, 0.010),
-            "noise": rng.uniform(0.9, 1.2)}
+def session_state(rng, p: Person, drift: float = 1.0) -> dict:
+    """Variación entre días (colocación, estado del participante).  drift
+    multiplies it; above 1 the topography also changes between days
+    (re-placing the headset), by a per-channel factor of SD 0.1·(drift − 1)."""
+    st = {"amp": 0.95 + drift * (rng.uniform(0.8, 1.1) - 0.95),
+          "lat": drift * rng.normal(0, 0.010), "noise": rng.uniform(0.9, 1.2)}
+    st["amp"] = max(st["amp"], 0.2)
+    if drift > 1:
+        st["topo"] = np.clip(1 + rng.normal(0, 0.1 * (drift - 1), 8), 0.3, None)
+    return st
 
 
 def response(p: Person, st: dict, n: int) -> np.ndarray:
     t = np.arange(n) / SAMPLE_RATE
     p3 = np.exp(-0.5 * ((t - p.p300_latency_s - st["lat"]) / p.p300_sigma_s) ** 2)
     n2 = np.exp(-0.5 * ((t - p.n2_latency_s - st["lat"]) / 0.03) ** 2)
-    return (p.p300_amp_uv * st["amp"] * p3[:, None] * np.array(p.p300_topo)
-            - p.n2_amp_uv * n2[:, None] * np.array(p.n2_topo))
+    topo = st.get("topo", 1.0)
+    return (p.p300_amp_uv * st["amp"] * p3[:, None] * np.array(p.p300_topo) * topo
+            - p.n2_amp_uv * n2[:, None] * np.array(p.n2_topo) * topo)
 
 
 class _SimEngine:
@@ -180,9 +195,10 @@ def simulate_block(rng, person: Person, st: dict, attended: list[int],
 def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
                defect_rate: float = 0.05, n_enroll: int = 4, n_genuine: int = 2,
                start: datetime | None = None, verbose: bool = True,
-               continuous: bool = False) -> dict:
+               continuous: bool = False, individuality: float = 1.0,
+               drift: float = 1.0) -> dict:
     rng = np.random.default_rng(seed)
-    people = [make_person(rng, i + 1, base_noise) for i in range(n)]
+    people = [make_person(rng, i + 1, base_noise, individuality) for i in range(n)]
     start = start or datetime(2027, 1, 11, 9, 0)
     cfg = ParadigmConfig(total_images=N_IMAGES, n_targets=len(PASSWORD))
     expected = expected_markers(asdict(cfg))
@@ -207,7 +223,7 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
     for k, p in enumerate(people):
         day0 = start + timedelta(days=k // 4, hours=(k % 4) * 2)   # 4 participants a day
         # ── S1: enrolamiento ─────────────────────────────────────────────────
-        st = session_state(rng, p)
+        st = session_state(rng, p, drift)
         blocks, clock = [], day0
         for _ in range(2 * n_enroll):
             if sum(1 for b in blocks if not b.quality_problem()) >= n_enroll:
@@ -225,7 +241,7 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
             log.append(f"{p.subject_id}: enrollment failed ({exc})")
         # ── S2, S3: autenticación ────────────────────────────────────────────
         for s_num, day in ((2, 7), (3, 14)):
-            st = session_state(rng, p)
+            st = session_state(rng, p, drift)
             clock = day0 + timedelta(days=day)
             order = ["genuine"] * n_genuine + ["impostor_naive"]
             rng.shuffle(order)                    # protocol §4.4: randomised block order
@@ -249,6 +265,7 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
             print(f"{p.subject_id}: template {'OK' if template else 'FAILED'}", flush=True)
 
     truth = {"seed": seed, "password": PASSWORD, "base_noise_scale": base_noise,
+             "individuality": individuality, "drift": drift,
              "defect_rate": defect_rate, "n_enroll": n_enroll, "n_genuine_per_session": n_genuine,
              "participants": [asdict(p) for p in people], "log": log,
              "note": "Simulated cohort — not real data."}
@@ -264,6 +281,10 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--noise", type=float, default=1.4, help="base noise_scale (provisional)")
     ap.add_argument("--defect-rate", type=float, default=0.05)
+    ap.add_argument("--individuality", type=float, default=1.0,
+                    help="between-person differences (1 default; 0.5 = twice as alike)")
+    ap.add_argument("--drift", type=float, default=1.0,
+                    help="day-to-day variation (1 default; 2 = twice, plus topography change)")
     ap.add_argument("--genuine", type=int, default=2, help="genuine blocks per session (protocol: 2)")
     ap.add_argument("--enroll", type=int, default=4, help="valid S1 blocks (protocol: 4)")
     ap.add_argument("--continuous", action="store_true",
@@ -274,7 +295,8 @@ def main() -> int:
         return 2
     logging.basicConfig(level=logging.WARNING)
     run_cohort(args.participants, args.out, args.seed, args.noise, args.defect_rate,
-               n_enroll=args.enroll, n_genuine=args.genuine, continuous=args.continuous)
+               n_enroll=args.enroll, n_genuine=args.genuine, continuous=args.continuous,
+               individuality=args.individuality, drift=args.drift)
     print(f"Done → {args.out}  (then: python analysis/evaluate.py --logs {args.out})")
     return 0
 

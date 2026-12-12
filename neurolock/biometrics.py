@@ -12,7 +12,12 @@ docs/SECURITY.md §4.5:
     espacio de features de ``decision.extract_features`` (16 ventanas de
     50 ms × 8 canales).  Es un promedio compacto: **no guarda EEG crudo**.
   • ``compare``: B = correlación de Pearson entre la onda diferencia de la
-    sesión y la de la plantilla (similitud espacio-temporal, 8 canales).
+    sesión y la de la plantilla, solo en las ventanas de 250–500 ms y en los
+    8 canales (``identity_features``).  Medido con el ruido del simulador y
+    el filtrado real (P300 de 8 µV, impostor informado con otra latencia y
+    topografía): la ventana P300 separa legítimo de impostor en 10/10
+    repeticiones frente a 9/10 con las 128 features; restringir además a
+    Cz/Pz/Oz bajó a 7/10 (solo 15 features, demasiado ruidosas).
   • Umbral de B: validación cruzada por bloque sobre el propio enrolamiento
     (cada bloque contra la plantilla de los demás).  Con un solo usuario no
     hay impostores para calibrar, así que el umbral solo se apoya en la
@@ -38,13 +43,14 @@ from typing import Optional, Sequence
 
 import numpy as np
 
+from neurolock.brain_engine import N_CHANNELS, SAMPLE_RATE
 from neurolock.decision import (
-    ACCEPT, EpochClassifier, SPRTConfig, extract_features, run_sprt,
+    ACCEPT, EpochClassifier, FEATURE_WINDOW_SAMPLES, SPRTConfig, extract_features, run_sprt,
 )
 
 logger = logging.getLogger(__name__)
 
-TEMPLATE_FORMAT_VERSION = 1
+TEMPLATE_FORMAT_VERSION = 2      # v2: B restricted to the P300 window
 MIN_ENROLL_BLOCKS = 2            # bloques válidos necesarios (CV por bloque)
 MIN_BLOCK_EPOCHS = 5             # épocas limpias mínimas por clase y bloque
 MAX_BLOCK_REJECTED_FRACTION = 0.5
@@ -132,6 +138,23 @@ class EnrollmentReport:
 
 
 # ── Comparador (B) ────────────────────────────────────────────────────────────
+B_WINDOW_S = (0.250, 0.500)
+
+
+def _b_mask(n_features: int) -> np.ndarray:
+    n_win = n_features // N_CHANNELS
+    lo = int(B_WINDOW_S[0] * SAMPLE_RATE) // FEATURE_WINDOW_SAMPLES
+    hi = int(B_WINDOW_S[1] * SAMPLE_RATE) // FEATURE_WINDOW_SAMPLES
+    m = np.zeros((n_win, N_CHANNELS), dtype=bool)
+    m[lo:min(hi, n_win - 1) + 1, :] = True
+    return m.ravel()
+
+
+def identity_features(diff_wave: np.ndarray) -> np.ndarray:
+    """Parte de la onda diferencia que usa B: ventanas de 250–500 ms, 8 canales."""
+    return diff_wave[_b_mask(len(diff_wave))]
+
+
 def difference_wave(epochs: Sequence[tuple[np.ndarray, bool]]) -> np.ndarray:
     """mean(features target) − mean(features non-target)."""
     t = [extract_features(e) for e, is_t in epochs if is_t]
@@ -142,9 +165,12 @@ def difference_wave(epochs: Sequence[tuple[np.ndarray, bool]]) -> np.ndarray:
 
 
 def compare(session_diff: np.ndarray, template_diff: np.ndarray) -> float:
-    """Correlación de Pearson en [-1, 1]; 0 si alguna onda es plana."""
-    a = session_diff - session_diff.mean()
-    b = template_diff - template_diff.mean()
+    """B: correlación de Pearson en [-1, 1] sobre ``identity_features``;
+    0 si alguna onda es plana."""
+    a = identity_features(session_diff)
+    b = identity_features(template_diff)
+    a = a - a.mean()
+    b = b - b.mean()
     denom = float(np.linalg.norm(a) * np.linalg.norm(b))
     return float(a @ b / denom) if denom > 1e-12 else 0.0
 

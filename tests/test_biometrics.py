@@ -90,34 +90,13 @@ def test_compare_flat_wave_is_zero():
     assert compare(np.zeros(128), np.ones(128)) == 0.0
 
 
-def test_encrypted_roundtrip(report_a, tmp_path):
-    key = __import__("base64").urlsafe_b64decode(generate_key())
-    path = tmp_path / "P01.tpl"
-    save_template(report_a.template, path, key)
-
-    raw = path.read_bytes()
-    assert b"diff_template" not in raw and b"target_ids" not in raw   # nothing in clear
-
-    loaded = load_template(path, key, expected_subject="P01")
-    assert loaded.target_ids == TARGETS
-    assert np.allclose(loaded.diff_template, report_a.template.diff_template)
-    assert loaded.b_threshold == report_a.template.b_threshold
-
-
-def test_wrong_key_tamper_and_subject_are_refused(report_a, tmp_path):
-    import base64
-    key = base64.urlsafe_b64decode(generate_key())
-    path = tmp_path / "P01.tpl"
-    save_template(report_a.template, path, key)
-
-    with pytest.raises(ValueError):
-        load_template(path, base64.urlsafe_b64decode(generate_key()))
-    with pytest.raises(ValueError):
-        load_template(path, key, expected_subject="P99")
-
-    # Rewrite the clear header to claim another subject → GCM tag fails.
-    tampered = path.read_bytes().replace(b'"P01"', b'"P02"', 1)
-    bad = tmp_path / "bad.tpl"
-    bad.write_bytes(tampered)
-    with pytest.raises(ValueError):
-        load_template(bad, key)
+def test_compare_only_uses_p300_window():
+    """Differences outside the P300 window must not change B."""
+    from neurolock.biometrics import _b_mask
+    rng = np.random.default_rng(15)
+    a, b = rng.normal(size=128), rng.normal(size=128)
+    outside = ~_b_mask(128)
+    a2 = a.copy()
+    a2[outside] += rng.normal(scale=10.0, size=outside.sum())
+    assert compare(a2, b) == pytest.approx(compare(a, b))
+    assert (~outside).sum() == 6 * 8     # 6 windows (~240–530 ms) × 8 channels

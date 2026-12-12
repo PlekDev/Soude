@@ -615,14 +615,17 @@ class ResultScreen(QWidget):
                     f"{r.n_rejected} rejected\n\nCheck electrode contact and try again.")
         method = {"baseline": "amplitude rule (no template)",
                   "sprt": "knowledge score (SPRT)",
-                  "sprt+template": "knowledge (SPRT) + identity template"}.get(r.method, r.method)
+                  "sprt+template": "knowledge (SPRT) + identity template (veto)",
+                  "sprt+template(advisory)": "knowledge (SPRT); identity template advisory",
+                  }.get(r.method, r.method)
         lines = [f"Decision: {r.decision}   ·   {method}", ""]
         if r.method.startswith("sprt") and r.log_lr is not None:
             lines.append(f"K  SPRT {r.sprt_state}: log LR {r.log_lr:+.2f} "
                          f"after {r.n_evidence_epochs} password epochs")
         if r.b_score is not None:
             ok = "≥" if r.b_score >= (r.b_threshold or 0.0) else "<"
-            lines.append(f"B  identity {r.b_score:+.2f} {ok} threshold {r.b_threshold:.2f}")
+            note = "" if r.method == "sprt+template" else "  (advisory, no veto)"
+            lines.append(f"B  identity {r.b_score:+.2f} {ok} threshold {r.b_threshold:.2f}{note}")
         lines.append(f"ΔP300 {r.delta_uv:+.2f} µV   noise σ {r.pre_sigma_uv:.2f} µV   "
                      f"SNR {r.snr_db:.1f} dB")
         lines.append(f"Epochs: {r.n_target} target / {r.n_nontarget} non-target clean, "

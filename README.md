@@ -115,6 +115,7 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `SOUDE_DEBUG=1` | faulthandler + Qt debug logging |
 | `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
 | `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min/default 3) |
+| `SOUDE_B_VETO=1` | the identity score B can veto access (default: advisory only, logged) |
 | `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
 | `SOUDE_SESSION_TYPE=impostor` | marks the session log as a controlled impostor attempt (for FAR analysis); default `genuine` |
 

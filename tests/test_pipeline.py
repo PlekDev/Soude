@@ -253,7 +253,7 @@ def test_full_pipeline():
                         "TEST", PASSWORD_IDS)
         tpl_result = AuthenticationPipeline(engine, template=report.template).evaluate()
         ok(f"K+B: {tpl_result.message}")
-        assert tpl_result.method == "sprt+template"
+        assert tpl_result.method == "sprt+template(advisory)"   # default: B does not veto
         assert tpl_result.b_score is not None and tpl_result.decision == "ACCEPT"
     finally:
         engine.stop()

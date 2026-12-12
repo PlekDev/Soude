@@ -5,6 +5,7 @@ Sub-team 2 (Signal/Math) owns this file.
 """
 
 import logging
+import os
 from dataclasses import dataclass
 from typing import Optional
 
@@ -503,18 +504,22 @@ class AuthenticationPipeline:
         method = "sprt"
         b_score = b_thr = None
         if self._template is not None:
-            # Identity factor (B): K must accept AND the response shape must
-            # match the enrolled template.  B is computed over the whole
-            # session (all clean epochs), independent of where the SPRT stopped.
+            # Identity factor (B), computed over the whole session.  By default
+            # it is ADVISORY (logged, no veto): with realistic simulated noise
+            # its enrollment-only threshold came out at 0 in most enrollments
+            # and it accepted ~35 % of naive impostors and ~55 % of informed
+            # ones (analysis/decision_simulation.py).  SOUDE_B_VETO=1 makes it
+            # a veto again (K must accept AND B ≥ threshold).
             from neurolock.biometrics import compare, difference_wave
-            method = "sprt+template"
             b_score = compare(difference_wave(self._ordered), self._template.diff_template)
             b_thr = self._template.b_threshold
-            if decision == ACCEPT and b_score < b_thr:
+            veto = os.environ.get("SOUDE_B_VETO", "").strip().lower() in ("1", "true", "yes")
+            method = "sprt+template" if veto else "sprt+template(advisory)"
+            if veto and decision == ACCEPT and b_score < b_thr:
                 decision = REJECT
             msg = (f"{decision} — K: SPRT {sprt.state} (log LR={sprt.log_lr:.2f}, "
                    f"{sprt.n_evidence_epochs} epochs); B={b_score:.3f} "
-                   f"(threshold {b_thr:.3f}); ΔP300={delta:.2f} µV")
+                   f"(threshold {b_thr:.3f}{'' if veto else ', advisory'}); ΔP300={delta:.2f} µV")
         logger.info("Auth result: %s", msg)
         return AuthResult(
             granted=decision == ACCEPT,

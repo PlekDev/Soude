@@ -13,6 +13,8 @@ ni borra datos).  Sesiones del formato anterior (sin session.json) no se tocan.
 from __future__ import annotations
 
 import argparse
+import csv
+import json
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -20,7 +22,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock.data_logger import INDEX_FIELDS, LOG_DIR  # noqa: E402
-from neurolock import secure_io as sio  # noqa: E402
 from neurolock.session_schema import find_sessions  # noqa: E402
 
 
@@ -33,7 +34,7 @@ def target_for(meta: dict) -> Path:
 def rebuild_index(root: Path) -> int:
     rows = []
     for d in find_sessions(root):
-        meta = sio.read_json(d / "session.json")
+        meta = json.loads((d / "session.json").read_text(encoding="utf-8"))
         rows.append({"session_id": meta["session_id"], "subject_id": meta["subject_id"],
                      "session_number": meta["session_number"],
                      "block_type": meta["block_type"], "started_at": meta["started_at"],
@@ -42,7 +43,10 @@ def rebuild_index(root: Path) -> int:
                      "method": meta["result"].get("method", ""),
                      "path": d.relative_to(root).as_posix()})
     rows.sort(key=lambda r: r["started_at"])
-    sio.write_csv(root / "index.csv", INDEX_FIELDS, rows)
+    with open(root / "index.csv", "w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=INDEX_FIELDS)
+        w.writeheader()
+        w.writerows(rows)
     return len(rows)
 
 
@@ -56,7 +60,7 @@ def main() -> int:
     for d in find_sessions(root):
         if len(d.relative_to(root).parts) != 1:
             continue                                   # ya está en la estructura nueva
-        meta = sio.read_json(d / "session.json")
+        meta = json.loads((d / "session.json").read_text(encoding="utf-8"))
         dst = root / target_for(meta)
         n = 2
         while dst.exists():

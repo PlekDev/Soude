@@ -122,7 +122,6 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `SOUDE_DEBUG=1` | faulthandler + Qt debug logging |
 | `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
 | `SOUDE_MARKER_ASSIGNMENT` | `arrival-clock` (default): each stimulus marker gets the sample due at its time, from the packet-arrival clock. `received`: samples received so far, quantized to the 4-sample read block (old behaviour). Recorded in `session.json` (`device.marker_assignment`); `markers.csv` keeps both indices |
-| `SOUDE_DATA_KEY` | AES-256 key for session data. When set, every file under `logs/` is written encrypted (`*.enc`) and read back transparently; required for the study. **Losing it loses the data**: keep two copies off the machine. Empty = plaintext (development, simulation) |
 | `SOUDE_BACKGROUND` | encrypted background set for the identity factor (default `data/background.bkg`; build it with `python tools/build_background.py` from the S1 sessions in `logs/`). Without it, new templates use K only |
 | `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min 3, default 4 as in the study protocol) |
 | `SOUDE_B_VETO=1` | the template similarity B can veto access. Default: off — B is a secondary analysis, computed and logged only; the identity factor is ID (K + ID) |
@@ -179,16 +178,6 @@ reanalyze("logs/<id>", template=tpl)                           # K and B
 `markers.csv` reveals the password images: `logs/` is sensitive and git-ignored. Inspect a session with `python tools/debug_viewer.py logs/<id>`.
 
 ---
-
-## Encrypted session data
-
-With `SOUDE_DATA_KEY` set, session files (`session.json`, `markers.csv`, `epochs.npz`, `continuous.npz`, `summary.txt`, `index.csv`, study plans and incident notes, monitor recordings) are written as `<name>.enc` (AES-256-GCM; the authenticated header binds each file to its name, so a renamed or altered file is refused). All readers decrypt transparently. The readable `eeg.csv` copy is not written; to review data:
-
-```bash
-python tools/decrypt_logs.py logs/P001/S2 --out /path/on/an/encrypted/volume --eeg-csv
-```
-
-The plaintext copy reveals the password and the EEG: write it only on an encrypted volume and delete it afterwards.
 
 ## Sync measurement (technical session)
 

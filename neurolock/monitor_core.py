@@ -528,6 +528,7 @@ class SignalRecorder:
     def stop(self) -> Optional[Path]:
         """Escribe la grabación y devuelve su carpeta (None si está vacía)."""
         import csv
+        import json
         from datetime import datetime, timezone
         self.poll()
         if not self._eeg:
@@ -551,23 +552,19 @@ class SignalRecorder:
                       marker_is_target=np.array([m.is_target for m in mk], dtype=bool))
         if stamps is not None:
             arrays["lsl_timestamps"] = stamps
-        from neurolock import secure_io as sio
-        sio.save_npz(out / "recording.npz", **arrays)
+        np.savez_compressed(out / "recording.npz", **arrays)
 
         stim = {m.sample_index: m for m in mk}
-        if sio.encrypting():
-            stim = None                  # no plaintext copy when data are encrypted
-        if stim is not None:
-            with open(out / "eeg.csv", "w", newline="", encoding="utf-8") as f:
-                w = csv.writer(f)
-                w.writerow(["sample_index", "time_s", *CHANNEL_NAMES, "stimulus", "is_target"]
-                           + (["lsl_time"] if stamps is not None else []))
-                for k, (s, row) in enumerate(zip(idx, eeg)):
-                    m = stim.get(int(s))
-                    w.writerow([int(s), f"{(s - self._start) / SAMPLE_RATE:.4f}",
-                                *(f"{v:.3f}" for v in row),
-                                m.image_id if m else "", int(m.is_target) if m else ""]
-                               + ([f"{stamps[k]:.6f}"] if stamps is not None else []))
+        with open(out / "eeg.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["sample_index", "time_s", *CHANNEL_NAMES, "stimulus", "is_target"]
+                       + (["lsl_time"] if stamps is not None else []))
+            for k, (s, row) in enumerate(zip(idx, eeg)):
+                m = stim.get(int(s))
+                w.writerow([int(s), f"{(s - self._start) / SAMPLE_RATE:.4f}",
+                            *(f"{v:.3f}" for v in row),
+                            m.image_id if m else "", int(m.is_target) if m else ""]
+                           + ([f"{stamps[k]:.6f}"] if stamps is not None else []))
 
         from neurolock.session_schema import software_info
         quality = channel_quality(eeg) if len(eeg) >= SAMPLE_RATE else []
@@ -590,7 +587,7 @@ class SignalRecorder:
                         for q in quality],
             "software": software_info(),
         }
-        sio.write_json(out / "meta.json", meta)
+        (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         logger.info("Monitor recording saved: %s (%.1f s)", out, meta["duration_s"])
         return out
 

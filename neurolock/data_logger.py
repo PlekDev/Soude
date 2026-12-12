@@ -24,6 +24,7 @@ Uso:
 from __future__ import annotations
 
 import csv
+import json
 import logging
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -31,7 +32,6 @@ from typing import Optional
 
 import numpy as np
 
-from neurolock import secure_io as sio
 from neurolock import session_schema as schema
 from neurolock.signal_processing import BASELINE_SAMPLES, AuthResult
 
@@ -104,7 +104,6 @@ class SessionLogger:
             raise ValueError("Authentication blocks need the AuthResult")
 
         meta = self._build_meta(records, pipeline, paradigm_cfg, engine, result, template_path)
-        meta["encrypted"] = sio.encrypting()
         schema.validate(meta)                       # nunca escribir algo inválido
         self._dir.mkdir(parents=True, exist_ok=True)
         self._write_markers(records)
@@ -112,7 +111,7 @@ class SessionLogger:
         cont = self._write_continuous(engine, records) if self._write_cont else None
         if cont:
             meta["continuous"] = cont
-        sio.write_json(self._dir / "session.json", meta)
+        (self._dir / "session.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         self._write_summary(meta)
         self._append_index(meta)
         logger.info("Session saved: %s (%s, %s, S%d)", self._dir, self.subject_id,
@@ -222,24 +221,25 @@ class SessionLogger:
     def _write_markers(self, records) -> None:
         fields = ["index", "image_id", "is_target", "buffer_index", "received_index",
                   "timestamp", "valid", "reject_reason"]
-        rows = []
-        for i, r in enumerate(records):
-            m = r.get("marker")
-            rows.append({"index": i, "image_id": r["image_id"],
-                      "is_target": int(bool(r["is_target"])),
-                      "buffer_index": m.buffer_index if m else "",
-                      "received_index": (m.received_index if m and
-                                         m.received_index is not None else ""),
-                      "timestamp": f"{m.timestamp:.6f}" if m else "",
-                      "valid": int(bool(r.get("valid"))),
-                      "reject_reason": r.get("reason", "")})
-        sio.write_csv(self._dir / "markers.csv", fields, rows)
+        with open(self._dir / "markers.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            for i, r in enumerate(records):
+                m = r.get("marker")
+                w.writerow({"index": i, "image_id": r["image_id"],
+                            "is_target": int(bool(r["is_target"])),
+                            "buffer_index": m.buffer_index if m else "",
+                            "received_index": (m.received_index if m and
+                                               m.received_index is not None else ""),
+                            "timestamp": f"{m.timestamp:.6f}" if m else "",
+                            "valid": int(bool(r.get("valid"))),
+                            "reject_reason": r.get("reason", "")})
 
     def _write_epochs(self, records) -> None:
         arrays = {f"raw_{i:04d}": np.asarray(r["raw"], dtype=np.float64)   # exact reanalysis
                   for i, r in enumerate(records) if r.get("raw") is not None}
         arrays["pre_samples"] = np.array(BASELINE_SAMPLES)
-        sio.save_npz(self._dir / "epochs.npz", **arrays)
+        np.savez_compressed(self._dir / "epochs.npz", **arrays)
 
     def _write_continuous(self, engine, records) -> Optional[dict]:
         """Señal continua del bloque (revisión de calidad, otros análisis).
@@ -257,16 +257,10 @@ class SessionLogger:
         if pkt is None:
             logger.warning("Continuous signal not available in the buffer")
             return None
-        sio.save_npz(self._dir / "continuous.npz", eeg=pkt.eeg,
-                     accelerometer=pkt.accelerometer, gyroscope=pkt.gyroscope,
-                     battery=pkt.battery, first_sample_index=np.array(start),
-                     sample_rate=np.array(SAMPLE_RATE), channels=np.array(CHANNEL_NAMES))
-        files = ["continuous.npz"]
-        if sio.encrypting():
-            # no plaintext readable copy: tools/decrypt_logs.py exports one
-            return {"first_sample_index": int(start), "n_samples": int(end - start),
-                    "pre_first_stimulus_s": (idx[0] - start) / SAMPLE_RATE, "files": files}
-        files.append("eeg.csv")
+        np.savez_compressed(self._dir / "continuous.npz", eeg=pkt.eeg,
+                            accelerometer=pkt.accelerometer, gyroscope=pkt.gyroscope,
+                            battery=pkt.battery, first_sample_index=np.array(start),
+                            sample_rate=np.array(SAMPLE_RATE), channels=np.array(CHANNEL_NAMES))
         stim = {r["marker"].buffer_index: r for r in records if r.get("marker") is not None}
         with open(self._dir / "eeg.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
@@ -278,17 +272,23 @@ class SessionLogger:
                             r["image_id"] if r else "", int(bool(r["is_target"])) if r else ""])
         return {"first_sample_index": int(start), "n_samples": int(end - start),
                 "pre_first_stimulus_s": (idx[0] - start) / SAMPLE_RATE,
-                "files": files,
+                "files": ["continuous.npz", "eeg.csv"],
                 "time_note": "eeg.csv time_s = (sample_index - first stimulus) / sample_rate"}
 
     def _append_index(self, meta: dict) -> None:
-        sio.append_csv(self._root / "index.csv", INDEX_FIELDS, [{"session_id": meta["session_id"], "subject_id": meta["subject_id"],
+        path = self._root / "index.csv"
+        new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=INDEX_FIELDS)
+            if new:
+                w.writeheader()
+            w.writerow({"session_id": meta["session_id"], "subject_id": meta["subject_id"],
                         "session_number": meta["session_number"],
                         "block_type": meta["block_type"], "started_at": meta["started_at"],
                         "quality": meta["quality"]["verdict"],
                         "decision": meta["result"]["decision"],
                         "method": meta["result"].get("method", ""),
-                        "path": self._rel.as_posix()}])
+                        "path": self._rel.as_posix()})
 
     def _write_summary(self, meta: dict) -> None:
         res, q = meta["result"], meta["quality"]
@@ -303,4 +303,4 @@ class SessionLogger:
         if res["decision"] != "NONE":
             lines.append(f"Message:         {res['message']}")
         lines.append("=" * 60)
-        sio.write_text(self._dir / "summary.txt", "\n".join(lines))
+        (self._dir / "summary.txt").write_text("\n".join(lines), encoding="utf-8")

@@ -45,7 +45,6 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from neurolock import secure_io as sio  # noqa: E402
 from neurolock.biometrics import enroll  # noqa: E402
 from neurolock.identity import (  # noqa: E402
     BackgroundSet, block_features, fit_identity, global_z_cut,
@@ -131,7 +130,8 @@ def build_templates(enroll_dirs: dict[str, list[Path]], n_blocks: Optional[int] 
         if n_blocks is not None:
             good = good[:n_blocks]
         own[subj] = [block_features(b.epochs) for b in good]
-        targets = sorted({int(r["image_id"]) for r in sio.read_csv(sorted(dirs)[0] / "markers.csv")
+        targets = sorted({int(r["image_id"]) for r in
+                          csv.DictReader(open(sorted(dirs)[0] / "markers.csv"))
                           if r["is_target"] == "1"})
         try:
             rep = enroll(good, subj, targets)

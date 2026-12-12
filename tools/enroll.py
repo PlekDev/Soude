@@ -48,7 +48,8 @@ def main() -> int:
     ap.add_argument("--subject", required=True, help="pseudónimo del participante (p. ej. P01)")
     ap.add_argument("--targets", type=int, nargs=3, required=True, metavar="ID",
                     help="las 3 imágenes-contraseña (0–19)")
-    ap.add_argument("--blocks", type=int, default=3, help="bloques de enrolamiento (≥2)")
+    ap.add_argument("--blocks", type=int, default=4,
+                    help="bloques de enrolamiento (≥2; el protocolo usa 4)")
     ap.add_argument("--session", type=int, default=1, choices=(1, 2, 3),
                     help="número de sesión del protocolo (el enrolamiento es S1)")
     ap.add_argument("--no-log", action="store_true",

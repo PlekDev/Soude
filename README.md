@@ -120,7 +120,7 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `UNICORN_SDK_PATH` | folder containing `UnicornPy` (real hardware only) |
 | `SOUDE_DEBUG=1` | faulthandler + Qt debug logging |
 | `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
-| `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min/default 3) |
+| `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min 3, default 4 as in the study protocol) |
 | `SOUDE_B_VETO=1` | the identity score B can veto access (default: advisory only, logged) |
 | `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
 
@@ -203,7 +203,7 @@ python analysis/simulate_cohort.py --participants 20 --out data/sim_cohort
 python analysis/evaluate.py --logs data/sim_cohort --out results/sim_eval
 ```
 
-Simulated participants differ in P300 latency, width, amplitude, topography, an individual N2 and noise, with day-to-day variation, and follow the protocol (S1: enrollment until 3 valid blocks; S2/S3: genuine blocks + one naive impostor who guesses). 5 % of blocks get a defect (flat channel, noise bursts, shifted markers) to exercise the quality gate. Everything is saved with the real session schema (device `SimulatedParticipant`, ground truth in `truth.json`) and the report is stamped **SIMULATED DATA**: it tests the analysis, it is not a result of the system.
+Simulated participants differ in P300 latency, width, amplitude, topography, an individual N2 and noise, with day-to-day variation, and follow the ethics protocol (S1: 4 valid enrollment blocks; S2/S3: 2 genuine blocks + one naive impostor attending 3 other symbols or none, in random order). 5 % of blocks get a defect (flat channel, noise bursts, shifted markers) to exercise the quality gate. Everything is saved with the real session schema (device `SimulatedParticipant`, ground truth in `truth.json`) and the report is stamped **SIMULATED DATA**: it tests the analysis, it is not a result of the system.
 
 `analysis/run_analysis.py` / `load_sessions.py` are the older amplitude-only analysis, kept for sessions recorded before the schema.
 

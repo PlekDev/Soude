@@ -7,14 +7,17 @@ Cada participante simulado tiene su propia respuesta (latencia, ancho y
 amplitud del P300, topografía, un componente N2 propio y nivel de ruido) que
 varía un poco entre sesiones.  Se sigue el protocolo del estudio:
 
-    S1  (día 0)   enrolamiento: bloques hasta tener N_ENROLL válidos
-    S2  (día 7)   bloques genuinos + 1 bloque de impostor ingenuo
+    S1  (día 0)   enrolamiento: 4 bloques válidos (se repite un bloque defectuoso)
+    S2  (día 7)   2 bloques genuinos + 1 de impostor ingenuo, en orden aleatorio
     S3  (día 14)  ídem
+
+(valores del protocolo de ética, docs/ProtocoloSoude.md §4)
 
 Contraseña COMÚN para todos (como en el estudio): la sesión genuina de un
 participante puntuada contra la plantilla de otro es un intento T2.  El
-impostor ingenuo es otro participante simulado que no conoce la contraseña y
-atiende 3 imágenes que adivina.  Una fracción de bloques sale defectuosa
+impostor ingenuo es otro participante simulado que no conoce la contraseña;
+como en el protocolo (§4.3) atiende 3 símbolos distintos a la contraseña o
+ninguno en particular (mitad y mitad).  Una fracción de bloques sale defectuosa
 (canal suelto, ráfagas de ruido, marcadores desplazados) para ejercitar la
 compuerta de calidad.
 
@@ -175,7 +178,7 @@ def simulate_block(rng, person: Person, st: dict, attended: list[int],
 
 
 def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
-               defect_rate: float = 0.05, n_enroll: int = 3, n_genuine: int = 3,
+               defect_rate: float = 0.05, n_enroll: int = 4, n_genuine: int = 2,
                start: datetime | None = None, verbose: bool = True,
                continuous: bool = False) -> dict:
     rng = np.random.default_rng(seed)
@@ -224,19 +227,26 @@ def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
         for s_num, day in ((2, 7), (3, 14)):
             st = session_state(rng, p)
             clock = day0 + timedelta(days=day)
-            for _ in range(n_genuine):
-                _, r = save(simulate_block(rng, p, st, PASSWORD, defect()), p, s_num,
-                            "genuine", clock, template)
-                log.append(f"{p.subject_id} S{s_num} genuine: {r.decision}")
+            order = ["genuine"] * n_genuine + ["impostor_naive"]
+            rng.shuffle(order)                    # protocol §4.4: randomised block order
+            for kind in order:
+                if kind == "genuine":
+                    _, r = save(simulate_block(rng, p, st, PASSWORD, defect()), p, s_num,
+                                "genuine", clock, template)
+                    log.append(f"{p.subject_id} S{s_num} genuine: {r.decision}")
+                else:
+                    # impostor ingenuo: otra persona, no conoce la contraseña;
+                    # atiende 3 símbolos que no son la contraseña, o ninguno
+                    other = people[(k + 1 + int(rng.integers(n - 1))) % n] if n > 1 else p
+                    guess = (list(rng.choice([i for i in range(N_IMAGES) if i not in PASSWORD],
+                                             3, replace=False)) if rng.random() < 0.5 else [])
+                    _, r = save(simulate_block(rng, other, session_state(rng, other), guess,
+                                               defect()),
+                                p, s_num, "impostor_naive", clock, template,
+                                impostor_id=other.subject_id if other is not p else None)
+                    log.append(f"{p.subject_id} S{s_num} impostor_naive ({other.subject_id}, "
+                               f"{'guess' if guess else 'none'}): {r.decision}")
                 clock += timedelta(minutes=2)
-            # impostor ingenuo: otra persona, no conoce la contraseña, adivina
-            other = people[(k + 1 + int(rng.integers(n - 1))) % n] if n > 1 else p
-            guess = list(rng.choice([i for i in range(N_IMAGES) if i not in PASSWORD], 3,
-                                    replace=False))
-            _, r = save(simulate_block(rng, other, session_state(rng, other), guess, defect()),
-                        p, s_num, "impostor_naive", clock, template,
-                        impostor_id=other.subject_id if other is not p else None)
-            log.append(f"{p.subject_id} S{s_num} impostor_naive ({other.subject_id}): {r.decision}")
         if verbose:
             print(f"{p.subject_id}: template {'OK' if template else 'FAILED'}", flush=True)
 
@@ -256,7 +266,8 @@ def main() -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--noise", type=float, default=1.4, help="base noise_scale (provisional)")
     ap.add_argument("--defect-rate", type=float, default=0.05)
-    ap.add_argument("--genuine", type=int, default=3, help="genuine blocks per session")
+    ap.add_argument("--genuine", type=int, default=2, help="genuine blocks per session (protocol: 2)")
+    ap.add_argument("--enroll", type=int, default=4, help="valid S1 blocks (protocol: 4)")
     ap.add_argument("--continuous", action="store_true",
                     help="also write continuous.npz / eeg.csv (~3 MB per block)")
     args = ap.parse_args()
@@ -265,7 +276,7 @@ def main() -> int:
         return 2
     logging.basicConfig(level=logging.WARNING)
     run_cohort(args.participants, args.out, args.seed, args.noise, args.defect_rate,
-               n_genuine=args.genuine, continuous=args.continuous)
+               n_enroll=args.enroll, n_genuine=args.genuine, continuous=args.continuous)
     print(f"Done → {args.out}  (then: python analysis/evaluate.py --logs {args.out})")
     return 0
 

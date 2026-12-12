@@ -61,9 +61,10 @@ SOUDE_TEMPLATE = os.environ.get("SOUDE_TEMPLATE", "")
 # validación cruzada entrena K con un solo bloque y en el simulador no
 # llegó a aceptar ningún bloque retenido (0/2); con 3 aceptó 3/3.
 try:
-    ENROLL_BLOCKS = max(3, int(os.environ.get("SOUDE_ENROLL_BLOCKS", "3")))
+    # Default 4 = the study protocol (docs/ProtocoloSoude.md §4, S1).
+    ENROLL_BLOCKS = max(3, int(os.environ.get("SOUDE_ENROLL_BLOCKS", "4")))
 except ValueError:
-    ENROLL_BLOCKS = 3
+    ENROLL_BLOCKS = 4
 TEMPLATES_DIR = Path("data/templates")
 
 

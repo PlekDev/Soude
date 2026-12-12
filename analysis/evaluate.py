@@ -203,7 +203,8 @@ def _wmean(x, w) -> float:
     return float(np.sum(w * x) / np.sum(w)) if np.sum(w) > 0 else float("nan")
 
 
-def compute_metrics(rows: list[dict], counts: Optional[dict] = None) -> dict:
+def compute_metrics(rows: list[dict], counts: Optional[dict] = None,
+                    systems: Optional[dict] = None) -> dict:
     if not rows:
         return {}
     w = _weights(rows, counts)
@@ -214,13 +215,18 @@ def compute_metrics(rows: list[dict], counts: Optional[dict] = None) -> dict:
     out["FTA"] = _wmean(fta[first].astype(float), w[first])
     for k in ("genuine", "T1", "T2"):                     # unweighted attempt counts
         out[f"n/{k}"] = int(((kind == k) & ~fta).sum())
-    for name, col in SYSTEMS.items():
+    for name, col in (systems or SYSTEMS).items():
         acc = np.array([bool(r.get(col)) for r in rows], float)
         for k, label, f in (("genuine", "FRR", lambda a: 1 - a), ("T1", "FAR_T1", None),
                             ("T2", "FAR_T2", None)):
             m = (kind == k) & ~fta
             v = _wmean(acc[m], w[m])
             out[f"{name}/{label}"] = f(v) if f else v
+    sysmap = systems or SYSTEMS
+    if "baseline" in sysmap:          # H2: reduction of FAR-T2 against the amplitude rule
+        for name in sysmap:
+            if name != "baseline":
+                out[f"{name}/dFAR_T2_vs_baseline"] = out["baseline/FAR_T2"] - out[f"{name}/FAR_T2"]
     t = np.array([r.get("decision_time_s", np.nan) for r in rows], float)
     for k in ("genuine", "T2", "T1"):
         m = (kind == k) & ~fta
@@ -228,7 +234,8 @@ def compute_metrics(rows: list[dict], counts: Optional[dict] = None) -> dict:
     return out
 
 
-def bootstrap(rows: list[dict], n_boot: int = 2000, seed: int = 0) -> dict:
+def bootstrap(rows: list[dict], n_boot: int = 2000, seed: int = 0,
+              systems: Optional[dict] = None) -> dict:
     """IC 95 % percentil remuestreando participantes con reemplazo."""
     people = sorted({r["claimed"] for r in rows} | {r["attacker"] for r in rows if r["attacker"]})
     rng = np.random.default_rng(seed)
@@ -236,7 +243,7 @@ def bootstrap(rows: list[dict], n_boot: int = 2000, seed: int = 0) -> dict:
     for _ in range(n_boot):
         draw = rng.choice(len(people), len(people), replace=True)
         counts = dict(zip(people, np.bincount(draw, minlength=len(people))))
-        for k, v in compute_metrics(rows, counts).items():
+        for k, v in compute_metrics(rows, counts, systems).items():
             if not k.startswith("n/"):
                 samples.setdefault(k, []).append(v)
     out = {}
@@ -245,6 +252,28 @@ def bootstrap(rows: list[dict], n_boot: int = 2000, seed: int = 0) -> dict:
         out[k] = ([float(np.nanpercentile(v, 2.5)), float(np.nanpercentile(v, 97.5))]
                   if np.isfinite(v).any() else [float("nan"), float("nan")])
     return out
+
+
+def h1_test(rows: list[dict]) -> dict:
+    """H1 (protocol): genuine blocks show a larger target−non-target P300
+    difference than naive-impostor blocks.  Participant level (one value per
+    claimed identity and condition), paired one-sided Wilcoxon signed-rank."""
+    from scipy.stats import wilcoxon
+    per: dict[str, dict[str, list]] = {}
+    for r in rows:
+        if r["fta"] or r["kind"] not in ("genuine", "T1") or r.get("delta_uv") is None:
+            continue
+        per.setdefault(r["claimed"], {}).setdefault(r["kind"], []).append(r["delta_uv"])
+    pairs = [(np.mean(v["genuine"]), np.mean(v["T1"])) for v in per.values()
+             if v.get("genuine") and v.get("T1")]
+    if len(pairs) < 5:
+        return {"n": len(pairs), "p": float("nan")}
+    g, i = np.array(pairs).T
+    res = wilcoxon(g, i, alternative="greater")
+    return {"n": len(pairs), "median_genuine_uv": float(np.median(g)),
+            "median_t1_uv": float(np.median(i)),
+            "median_difference_uv": float(np.median(g - i)),
+            "statistic": float(res.statistic), "p": float(res.pvalue)}
 
 
 def roc(genuine: np.ndarray, impostor: np.ndarray) -> dict:
@@ -283,7 +312,8 @@ def _ci(ci: Optional[list]) -> str:
     return "" if not ci or ci[0] != ci[0] else f" [{100 * ci[0]:.1f}–{100 * ci[1]:.1f}]"
 
 
-def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot):
+def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot,
+                 h1: Optional[dict] = None):
     kinds = {k: sum(1 for r in rows if r["kind"] == k and not r["fta"]) for k in ("genuine", "T1", "T2")}
     n_fta = sum(1 for r in rows if r["fta"])
     fte = [s for s, i in tpl_info.items() if "error" in i]
@@ -310,6 +340,17 @@ def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simu
           "K decision time (SPRT, offline early stopping): " + " · ".join(
               f"{k} {metrics[f'K/decision_time_s/{k}']:.1f} s" for k in ("genuine", "T2", "T1")
               if metrics[f"K/decision_time_s/{k}"] == metrics[f"K/decision_time_s/{k}"]), "",
+          "## Hypotheses (protocol)", "",
+          ("H1 — genuine ΔP300 > naive impostor ΔP300 (participant level, one-sided Wilcoxon): "
+           + (f"n = {h1['n']}, median difference {h1['median_difference_uv']:+.2f} µV, "
+              f"p = {h1['p']:.2g}" if h1 and h1.get("p") == h1.get("p") else
+              f"not computable (n = {h1['n'] if h1 else 0} participants with both conditions)")),
+          "",
+          "H2 — reduction of FAR-T2 against the amplitude rule (participant-bootstrap 95 % CI; "
+          "supported if the interval excludes 0): " + " · ".join(
+              f"{s} {100 * metrics[f'{s}/dFAR_T2_vs_baseline']:+.1f} pts"
+              + _ci(ci.get(f"{s}/dFAR_T2_vs_baseline"))
+              for s in SYSTEMS if s != "baseline"), "",
           "## Score separation (optimistic: threshold chosen on test data)", "",
           "| Score | AUC vs T1 | EER vs T1 | AUC vs T2 | EER vs T2 |", "|---|---|---|---|---|"]
     for name in SCORES:
@@ -373,6 +414,7 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
     metrics = compute_metrics(rows)
     ci = bootstrap(rows, n_boot, seed) if n_boot else {}
     rocs = score_rocs(rows)
+    h1 = h1_test(rows)
 
     sens = {}
     if sensitivity:
@@ -393,12 +435,12 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
         w.writeheader()
         w.writerows(rows)
     simulated = any(b.simulated for b in blocks)
-    result = {"simulated": simulated, "metrics": metrics, "ci95": ci,
+    result = {"simulated": simulated, "metrics": metrics, "ci95": ci, "h1": h1,
               "roc": {k: {kk: v[kk] for kk in ("auc", "eer")} for k, v in rocs.items()},
               "sensitivity": sens, "templates": tpl_info, "notes": notes,
               "n_bootstrap": n_boot, "seed": seed}
     (out / "metrics.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
-    write_report(out, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot)
+    write_report(out, rows, metrics, ci, rocs, sens, tpl_info, notes, simulated, n_boot, h1)
     plot_rocs(out, rocs)
     return result
 

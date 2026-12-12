@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
-from evaluate import bootstrap, compute_metrics, evaluate, roc  # noqa: E402
+from evaluate import bootstrap, compute_metrics, evaluate, h1_test, roc  # noqa: E402
 from simulate_cohort import run_cohort  # noqa: E402
 
 
@@ -53,6 +53,18 @@ def test_t1_weighted_by_recorded_impostor():
     assert compute_metrics(rows, {"A": 1, "X": 3})["K/FAR_T1"] == 0.75
 
 
+def test_h1_and_h2_known():
+    rows = []
+    for i in range(10):
+        rows += [dict(_att("genuine", f"P{i}", True), delta_uv=3.0 + 0.1 * i),
+                 dict(_att("T1", f"P{i}", False, f"X{i}"), delta_uv=0.1 * i)]
+    h1 = h1_test(rows)
+    assert h1["n"] == 10 and h1["median_difference_uv"] == pytest.approx(3.0) and h1["p"] < 0.01
+    t2 = [dict(_att("T2", "A", True, "B"), k_accept=False), _att("T2", "A", True, "C")]
+    m = compute_metrics(t2)
+    assert m["baseline/FAR_T2"] == 1.0 and m["K/dFAR_T2_vs_baseline"] == pytest.approx(0.5)
+
+
 def test_roc_known_cases():
     r = roc(np.array([2.0, 3.0, 4.0]), np.array([-1.0, 0.0, 1.0]))
     assert r["auc"] == 1.0 and r["eer"] == 0.0
@@ -75,8 +87,8 @@ def test_end_to_end_simulated_cohort(tmp_path):
     assert all(r["attacker"] in ids and r["attacker"] != r["claimed"] for r in t1)
     # the amplitude rule cannot tell an informed impostor from the owner: same blocks
     assert res["roc"]["baseline/T2"]["auc"] == pytest.approx(0.5)
-    # templates only from S1: each used its 3 enrollment blocks
-    assert all(t["used"] == 3 for t in res["templates"].values())
+    # templates only from S1: each used its 4 enrollment blocks (protocol)
+    assert all(t["used"] == 4 for t in res["templates"].values())
     for f in ("report.md", "attempts.csv", "metrics.json", "roc_T2.png"):
         assert (out / f).exists()
     assert "SIMULATED DATA" in (out / "report.md").read_text()

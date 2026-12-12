@@ -50,7 +50,7 @@ def block(rng, user, amp, seed):
     n = BASELINE_SAMPLES + SOA*len(order) + EPOCH_SAMPLES + 50
     eeg = m.get_data(n).eeg.copy()
     t = np.arange(EPOCH_SAMPLES)
-    bump = amp*np.exp(-0.5*((t - user["lat"]*SAMPLE_RATE)/(0.04*SAMPLE_RATE))**2)
+    bump = amp*np.exp(-0.5*((t - user["lat"]*SAMPLE_RATE)/MockUnicorn._P300_SIGMA_SAMPLES)**2)
     out = []
     for i, is_t in enumerate(order):
         s = BASELINE_SAMPLES + i*SOA

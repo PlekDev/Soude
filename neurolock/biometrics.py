@@ -13,11 +13,12 @@ docs/SECURITY.md §4.5:
     50 ms × 8 canales).  Es un promedio compacto: **no guarda EEG crudo**.
   • ``compare``: B = correlación de Pearson entre la onda diferencia de la
     sesión y la de la plantilla, solo en las ventanas de 250–500 ms y en los
-    8 canales (``identity_features``).  Medido con el ruido del simulador y
-    el filtrado real (P300 de 8 µV, impostor informado con otra latencia y
-    topografía): la ventana P300 separa legítimo de impostor en 10/10
-    repeticiones frente a 9/10 con las 128 features; restringir además a
-    Cz/Pz/Oz bajó a 7/10 (solo 15 features, demasiado ruidosas).
+    8 canales (``identity_features``).  analysis/b_window_experiment.py
+    (ruido del simulador calibrado con las sesiones grabadas, P300 realista
+    de σ 60 ms, impostor informado con otra latencia y topografía): todas
+    las variantes separan legítimo de impostor en 10/10 repeticiones; la
+    ventana P300 da el mayor margen (6 µV: legítimo 0.56 vs impostor −0.26
+    con 8 canales; 0.71 vs −0.32 solo con Cz/Pz/Oz, margen equivalente).
   • Umbral de B: validación cruzada por bloque sobre el propio enrolamiento
     (cada bloque contra la plantilla de los demás).  Con un solo usuario no
     hay impostores para calibrar, así que el umbral solo se apoya en la

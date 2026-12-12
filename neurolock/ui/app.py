@@ -55,6 +55,23 @@ IMAGES_DIR = ASSETS_DIR / "images"
 IMAGE_COUNT = 20   # IDs 0–19
 
 UNICORN_SERIAL = os.environ.get("UNICORN_SERIAL", "")  # set to "" for mock
+# Plantilla biométrica cifrada (tools/enroll.py).  Vacío = regla baseline.
+SOUDE_TEMPLATE = os.environ.get("SOUDE_TEMPLATE", "")
+
+
+def _load_template_from_env():
+    """Carga la plantilla de SOUDE_TEMPLATE con la clave de SOUDE_TEMPLATE_KEY.
+    Cualquier fallo deja la app en modo baseline (y lo registra)."""
+    if not SOUDE_TEMPLATE:
+        return None
+    try:
+        from neurolock.biometrics import key_from_env, load_template
+        template = load_template(SOUDE_TEMPLATE, key_from_env())
+        logger.info("Biometric template loaded for subject %s", template.subject_id)
+        return template
+    except Exception as exc:
+        logger.error("Could not load biometric template (%s) — using baseline rule.", exc)
+        return None
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  STIMULUS CONFIGURATION  — edit this block to change images or password
@@ -232,11 +249,15 @@ class ParadigmWorker(QObject):
     sig_show_blank  = pyqtSignal()
     sig_completed   = pyqtSignal(object)       # AuthResult
 
-    def __init__(self, engine: BrainEngine, password_ids: list[int]):
+    def __init__(self, engine: BrainEngine, password_ids: list[int], template=None):
         super().__init__()
         self._engine       = engine
         self._password_ids = password_ids
-        self._pipeline     = AuthenticationPipeline(engine)
+        if template is not None and set(template.target_ids) != set(password_ids):
+            logger.warning("Password images differ from the enrolled template — "
+                           "falling back to the baseline rule.")
+            template = None
+        self._pipeline     = AuthenticationPipeline(engine, template=template)
         self._pipeline.set_targets(password_ids)
 
         cfg = ParadigmConfig(
@@ -1356,7 +1377,9 @@ class MainWindow(QMainWindow):
             logger.info("No UNICORN_SERIAL set — using MockUnicorn.")
             self._engine = BrainEngine(device=MockUnicorn())
 
-        self._password_ids = list(DEFAULT_PASSWORD_IDS)
+        self._template = _load_template_from_env()
+        self._password_ids = (list(self._template.target_ids) if self._template
+                              else list(DEFAULT_PASSWORD_IDS))
 
         self._stack = QStackedWidget(self)
 
@@ -1468,7 +1491,7 @@ class MainWindow(QMainWindow):
         self._stimulus_screen.set_status("PREPARING NEURAL SCAN…", Colors.TEXT_LO)
         self._stack.setCurrentIndex(1)
 
-        self._worker = ParadigmWorker(self._engine, self._password_ids)
+        self._worker = ParadigmWorker(self._engine, self._password_ids, self._template)
         self._paradigm_thread = QThread()
         self._worker.moveToThread(self._paradigm_thread)
 

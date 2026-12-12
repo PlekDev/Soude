@@ -1,0 +1,136 @@
+"""
+tools/enroll.py — Enrolamiento multibloque y creación de la plantilla cifrada.
+
+Corre N bloques del paradigma oddball con las imágenes-contraseña del
+usuario, descarta los bloques de mala calidad, entrena el clasificador de
+época (K) y la plantilla de identidad (B), y guarda todo cifrado con
+AES-256-GCM (clave en SOUDE_TEMPLATE_KEY).
+
+    python tools/enroll.py --subject P01 --targets 3 11 17 --blocks 3
+    python tools/enroll.py --subject P01 --targets 3 11 17 --mock   # sin casco
+
+Sin pantalla: muestra el ID de cada estímulo en la consola.  Sirve para el
+simulador y para probar el flujo; un enrolamiento real con participantes
+debe mostrar las imágenes (consola del experimentador, [P] en el plan EMBC).
+
+Usa un pseudónimo en --subject, nunca el nombre de la persona.
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from neurolock.biometrics import (  # noqa: E402
+    EnrollmentBlock, KEY_ENV_VAR, enroll, key_from_env, save_template,
+)
+from neurolock.brain_engine import BrainEngine, MockUnicorn  # noqa: E402
+from neurolock.signal_processing import AuthenticationPipeline, EPOCH_DURATION_S  # noqa: E402
+from neurolock.stimulus_runner import ParadigmConfig, StimulusRunner  # noqa: E402
+
+IMAGE_COUNT = 20
+
+
+def run_block(engine: BrainEngine, targets: list[int], mock: bool, verbose: bool) -> EnrollmentBlock:
+    engine.clear_markers()
+    pipeline = AuthenticationPipeline(engine, target_ids=targets)
+
+    def on_show(image_id: int, is_target: bool) -> None:
+        # MockUnicorn inyecta el P300 alineado al estímulo solo si se le avisa.
+        if mock and is_target:
+            engine._device.notify_target()
+        if verbose:
+            print(f"  img {image_id:02d}", end="\r", flush=True)
+
+    runner = StimulusRunner(engine, ParadigmConfig(total_images=IMAGE_COUNT, n_targets=len(targets)))
+    runner.set_password_ids(targets)
+    runner.set_callbacks(on_show=on_show, on_blank=lambda: None, on_complete=lambda ev: None)
+    runner.run_sync()
+    time.sleep(EPOCH_DURATION_S + 0.1)   # que lleguen las muestras de la última época
+
+    stats = pipeline.process_all_markers()
+    return EnrollmentBlock(epochs=pipeline.get_epochs_in_order(), n_rejected=stats["rejected"])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--subject", required=True, help="pseudónimo del participante (p. ej. P01)")
+    ap.add_argument("--targets", type=int, nargs=3, required=True, metavar="ID",
+                    help="las 3 imágenes-contraseña (0–19)")
+    ap.add_argument("--blocks", type=int, default=3, help="bloques de enrolamiento (≥2)")
+    ap.add_argument("--out", type=Path, default=None,
+                    help="archivo de salida (por defecto data/templates/<subject>.tpl)")
+    ap.add_argument("--mock", action="store_true", help="usar el simulador en vez del casco")
+    args = ap.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)-7s %(name)s: %(message)s")
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+
+    try:
+        key = key_from_env()
+    except (RuntimeError, ValueError) as exc:
+        print(f"ERROR: {exc}\nGenera una clave con:\n"
+              f"  python -c \"from neurolock.biometrics import generate_key; print(generate_key())\"\n"
+              f"y guárdala en {KEY_ENV_VAR} (.env).", file=sys.stderr)
+        return 2
+
+    if any(t < 0 or t >= IMAGE_COUNT for t in args.targets) or len(set(args.targets)) != 3:
+        print("ERROR: --targets deben ser 3 IDs distintos entre 0 y 19", file=sys.stderr)
+        return 2
+
+    serial = "" if args.mock else os.environ.get("UNICORN_SERIAL", "")
+    engine = BrainEngine(serial=serial) if serial else BrainEngine(device=MockUnicorn())
+    mock = isinstance(engine._device, MockUnicorn)
+    if mock and not args.mock:
+        print("Aviso: UNICORN_SERIAL vacío — usando el simulador.")
+
+    engine.start()
+    blocks: list[EnrollmentBlock] = []
+    try:
+        time.sleep(1.0)   # calentar el búfer antes del primer estímulo
+        for i in range(args.blocks):
+            if not mock:
+                input(f"Bloque {i + 1}/{args.blocks}: pulsa Enter cuando el participante esté listo…")
+            print(f"Bloque {i + 1}/{args.blocks} en curso…")
+            block = run_block(engine, args.targets, mock, verbose=not mock)
+            problem = block.quality_problem()
+            print(f"  épocas limpias: {block.n_target} target / {block.n_nontarget} non-target, "
+                  f"{block.n_rejected} rechazadas" + (f"  → DESCARTADO: {problem}" if problem else ""))
+            blocks.append(block)
+    finally:
+        engine.stop()
+
+    try:
+        report = enroll(blocks, args.subject, args.targets)
+    except ValueError as exc:
+        print(f"ERROR: enrolamiento fallido: {exc}", file=sys.stderr)
+        return 1
+
+    out = args.out or Path("data/templates") / f"{args.subject}.tpl"
+    save_template(report.template, out, key)
+    print(f"\nPlantilla cifrada guardada en {out}")
+    print(f"  bloques usados: {report.used_blocks}  descartados: {len(report.discarded_blocks)}")
+    print(f"  validación cruzada por bloque — B: {[round(b, 3) for b in report.cv_b_scores]}  "
+          f"umbral B: {report.template.b_threshold:.3f}")
+    print(f"  validación cruzada por bloque — K (SPRT) aceptó {report.cv_k_accepts}/{report.cv_k_blocks}")
+    if report.template.b_threshold <= 0.0:
+        print("  AVISO: la similitud B entre bloques del propio usuario es muy baja; el umbral B "
+              "quedó en 0 y el factor de identidad casi no filtra.  Haz más bloques o revisa "
+              "la calidad de la señal.")
+    if report.cv_k_accepts < report.cv_k_blocks:
+        print("  AVISO: el SPRT no aceptó todos los bloques retenidos; espera rechazos del usuario.")
+    print(f"\nPara usarla en la app: SOUDE_TEMPLATE={out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

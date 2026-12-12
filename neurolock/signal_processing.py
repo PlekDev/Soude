@@ -20,7 +20,7 @@ from neurolock.brain_engine import (
     StimulusMarker,
 )
 from neurolock.decision import (
-    ACCEPT, REJECT, RETRY, CONTINUE,
+    ACCEPT, REJECT, RETRY,
     EpochClassifier, SPRTConfig, run_sprt,
 )
 
@@ -70,6 +70,8 @@ class AuthResult:
     log_lr: Optional[float] = None # accumulated log-likelihood ratio (sprt only)
     n_evidence_epochs: int = 0     # password epochs used until the SPRT stopped
     n_rejected: int = 0            # epochs lost to artifacts / unavailable
+    b_score: Optional[float] = None      # identity similarity vs. template (sprt+template)
+    b_threshold: Optional[float] = None
 
     def __post_init__(self):
         if not self.decision:
@@ -292,19 +294,28 @@ class AuthenticationPipeline:
 
     def __init__(self, engine: BrainEngine, target_ids: Optional[list[int]] = None,
                  classifier: Optional[EpochClassifier] = None,
-                 sprt_config: Optional[SPRTConfig] = None):
+                 sprt_config: Optional[SPRTConfig] = None,
+                 template=None):
         self._engine     = engine
         self._extractor  = EpochExtractor(engine)
         self._averager   = SignalAverager()
         self._target_ids: set[int] = set(target_ids or [])
         # Without a trained (enrolled) classifier the pipeline falls back to
         # the baseline dual-threshold rule.
+        # A biometric template (neurolock.biometrics.BiometricTemplate) brings
+        # its own classifier (K), identity template (B) and password images.
+        self._template = template
+        if template is not None:
+            classifier = template.classifier
+            self._target_ids = set(template.target_ids)
         self._classifier = classifier if (classifier and classifier.is_fitted) else None
         self._sprt_config = sprt_config or SPRTConfig()
         self._ordered: list[tuple[np.ndarray, bool]] = []   # clean epochs, presentation order
         self._n_rejected = 0
 
     def set_targets(self, target_ids: list[int]) -> None:
+        if self._template is not None and set(target_ids) != set(self._template.target_ids):
+            raise ValueError("Password images do not match the enrolled template")
         self._target_ids = set(target_ids)
         self._engine.set_targets(target_ids)
 
@@ -489,6 +500,21 @@ class AuthenticationPipeline:
             f"[bounds {cfg.lower:.2f} / {cfg.upper:.2f}] after "
             f"{sprt.n_evidence_epochs} password epochs; ΔP300={delta:.2f} µV"
         )
+        method = "sprt"
+        b_score = b_thr = None
+        if self._template is not None:
+            # Identity factor (B): K must accept AND the response shape must
+            # match the enrolled template.  B is computed over the whole
+            # session (all clean epochs), independent of where the SPRT stopped.
+            from neurolock.biometrics import compare, difference_wave
+            method = "sprt+template"
+            b_score = compare(difference_wave(self._ordered), self._template.diff_template)
+            b_thr = self._template.b_threshold
+            if decision == ACCEPT and b_score < b_thr:
+                decision = REJECT
+            msg = (f"{decision} — K: SPRT {sprt.state} (log LR={sprt.log_lr:.2f}, "
+                   f"{sprt.n_evidence_epochs} epochs); B={b_score:.3f} "
+                   f"(threshold {b_thr:.3f}); ΔP300={delta:.2f} µV")
         logger.info("Auth result: %s", msg)
         return AuthResult(
             granted=decision == ACCEPT,
@@ -501,11 +527,13 @@ class AuthenticationPipeline:
             n_target=self._averager.n_target,
             n_nontarget=self._averager.n_nontarget,
             decision=decision,
-            method="sprt",
+            method=method,
             sprt_state=sprt.state,
             log_lr=sprt.log_lr,
             n_evidence_epochs=sprt.n_evidence_epochs,
             n_rejected=self._n_rejected,
+            b_score=b_score,
+            b_threshold=b_thr,
         )
 
     def get_epochs_in_order(self) -> list[tuple[np.ndarray, bool]]:

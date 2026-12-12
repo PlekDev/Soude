@@ -211,6 +211,17 @@ def test_full_pipeline():
         assert sprt_result.method == "sprt"
         assert sprt_result.decision == "ACCEPT" and sprt_result.granted
         assert sprt_result.log_lr is not None and sprt_result.n_evidence_epochs > 0
+
+        # Con plantilla biométrica (K + B).  La sesión se parte en dos
+        # "bloques" de enrolamiento alternando épocas (randomize=False agrupa
+        # los targets): de nuevo, solo valida el cableado.
+        from neurolock.biometrics import EnrollmentBlock, enroll
+        report = enroll([EnrollmentBlock(ordered[0::2]), EnrollmentBlock(ordered[1::2])],
+                        "TEST", PASSWORD_IDS)
+        tpl_result = AuthenticationPipeline(engine, template=report.template).evaluate()
+        ok(f"K+B: {tpl_result.message}")
+        assert tpl_result.method == "sprt+template"
+        assert tpl_result.b_score is not None and tpl_result.decision == "ACCEPT"
     finally:
         engine.stop()
 

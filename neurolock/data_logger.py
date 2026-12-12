@@ -125,6 +125,8 @@ class SessionLogger:
             "log_lr":            self._auth_result.log_lr,
             "n_evidence_epochs": self._auth_result.n_evidence_epochs,
             "n_rejected":        self._auth_result.n_rejected,
+            "b_score":           self._auth_result.b_score,
+            "b_threshold":       self._auth_result.b_threshold,
             "erp_data":         self._erp_data,
         }
         path = self._dir / "auth_result.json"

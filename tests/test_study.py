@@ -38,7 +38,8 @@ def test_plan_is_drawn_once_and_follows_protocol(tmp_path):
 def test_wrong_block_type_and_session_order(tmp_path):
     assert study.check_new_block(tmp_path, "P001", 1, "genuine", T0).errors
     assert study.check_new_block(tmp_path, "P001", 2, "enrollment", T0).errors
-    assert "no S1" in study.check_new_block(tmp_path, "P001", 2, "genuine", T0).errors[0]
+    c = study.check_new_block(tmp_path, "P001", 2, "genuine", T0)
+    assert c.ok and any("no S1" in w for w in c.warnings)          # warned, not blocked
     assert study.check_new_block(tmp_path, "P001", 1, "enrollment", T0).ok
 
 
@@ -46,13 +47,13 @@ def test_incomplete_enrollment_blocks_authentication(tmp_path):
     enroll(tmp_path, n=3)
     add(tmp_path, "P001", 1, "enrollment", T0 + timedelta(minutes=8), verdict="RETRY")
     c = study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(days=2))
-    assert any("incomplete" in e for e in c.errors)
+    assert c.ok and any("incomplete" in w for w in c.warnings)
 
 
 def test_session_gap(tmp_path):
     enroll(tmp_path)
-    assert any("24 h" in e for e in
-               study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(hours=5)).errors)
+    soon = study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(hours=5))
+    assert soon.ok and any("24 h" in w for w in soon.warnings)
     c = study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(days=3))
     assert c.ok and not c.warnings
     late = study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(days=20))
@@ -61,8 +62,8 @@ def test_session_gap(tmp_path):
 
 def test_session_full_later_session_and_failed_blocks(tmp_path):
     enroll(tmp_path)
-    assert any("already has" in e for e in
-               study.check_new_block(tmp_path, "P001", 1, "enrollment", T0).errors)
+    full = study.check_new_block(tmp_path, "P001", 1, "enrollment", T0)
+    assert full.ok and any("already has" in w for w in full.warnings)
     t2 = T0 + timedelta(days=3)
     add(tmp_path, "P001", 2, "genuine", t2)
     add(tmp_path, "P001", 2, "genuine", t2 + timedelta(minutes=2), verdict="ABORT")
@@ -70,8 +71,8 @@ def test_session_full_later_session_and_failed_blocks(tmp_path):
     c = study.check_new_block(tmp_path, "P001", 2, "genuine", t2 + timedelta(minutes=6))
     assert c.ok and any("quality gate" in w for w in c.warnings)
     add(tmp_path, "P001", 3, "genuine", T0 + timedelta(days=7))
-    assert any("S3 recorded" in e for e in
-               study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(days=7)).errors)
+    late = study.check_new_block(tmp_path, "P001", 2, "genuine", T0 + timedelta(days=7))
+    assert late.ok and any("S3 recorded" in w for w in late.warnings)
 
 
 def test_next_block_follows_plan_and_repeats_failures(tmp_path):

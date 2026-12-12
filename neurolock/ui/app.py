@@ -1289,7 +1289,8 @@ class MainWindow(QMainWindow):
                 "block_type": block, "impostor_id": impostor}
 
     def _protocol_check(self, subject: str, session: int, block: str) -> bool:
-        """Study protocol (neurolock/study.py): errors stop the block,
+        """Study protocol (neurolock/study.py): only a block type the session
+        does not have stops the block;
         warnings (protocol deviations) need confirmation.  For the naive-
         impostor block, shows the planned instruction."""
         from neurolock import study

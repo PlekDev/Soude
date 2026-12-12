@@ -9,10 +9,11 @@ el experimentador: plan de bloques, estado, validación y hoja de registro.
                 consulta no vuelve a sortear.
     estado      bloques registrados por tipo (válidos = pasaron la compuerta)
                 y qué bloque toca a continuación.
-    validación  antes de grabar: combinación sesión/tipo, sesión anterior
-                completa, separación entre sesiones (24 h – 14 días), sesión
-                ya completa, orden del plan.  Errores = no grabar;
-                avisos = se puede grabar, pero es una desviación del protocolo.
+    validación  antes de grabar.  Solo bloquea (error) un tipo de bloque que
+                no existe en esa sesión (los datos quedarían mal etiquetados).
+                Lo demás son avisos que se confirman: sesión anterior
+                incompleta o ausente, separación entre sesiones (24 h – 14
+                días), sesión ya completa, orden del plan, fallos de calidad.
     incidencias logs/<sujeto>/S<n>/incidents.csv (malestar, ajustes, pausas…).
 
 plan.json e incidents.csv viven junto a los datos (logs/, fuera de git).
@@ -185,34 +186,33 @@ def check_new_block(root: str | Path, subject: str, session: int, block_type: st
 
     st = session_status(root, subject, session)
     if st.remaining()[block_type] == 0:
-        c.errors.append(f"S{session} already has the {PROTOCOL[session][block_type]} valid "
+        c.warnings.append(f"S{session} already has the {PROTOCOL[session][block_type]} valid "
                         f"'{block_type}' block(s) the protocol asks for.")
     for later in range(session + 1, 4):
         if session_status(root, subject, later).blocks:
-            c.errors.append(f"{subject} already has S{later} recorded; S{session} cannot be "
-                            f"added after it.")
+            c.warnings.append(f"{subject} already has S{later} recorded; S{session} would be "
+                              f"added after it.")
             break
 
     if session > 1:
         prev = session_status(root, subject, session - 1)
         if not prev.blocks:
-            c.errors.append(f"{subject} has no S{session - 1}: sessions go in order.")
+            c.warnings.append(f"{subject} has no S{session - 1}: sessions go in order.")
         else:
             if not prev.complete:
                 left = ", ".join(f"{n} {t}" for t, n in prev.remaining().items() if n)
                 msg = f"S{session - 1} is incomplete (missing valid: {left})."
-                (c.errors if session == 2 else c.warnings).append(
-                    msg + (" Enrollment must be complete before authenticating."
-                           if session == 2 else " Recorded as a protocol deviation."))
+                c.warnings.append(msg + (" Without a complete enrollment there may be no "
+                                         "template." if session == 2 else ""))
             last_prev = max(b.started_at for b in prev.blocks)
             start = st.started_at or now
             gap = start - last_prev
             if gap < MIN_GAP:
-                c.errors.append(f"Only {gap.total_seconds() / 3600:.1f} h since S{session - 1} "
-                                f"(protocol: at least 24 h, on a different day).")
+                c.warnings.append(f"Only {gap.total_seconds() / 3600:.1f} h since "
+                                  f"S{session - 1} (protocol: at least 24 h, on a different day).")
             elif gap > MAX_GAP:
                 c.warnings.append(f"{gap.days} days since S{session - 1} (protocol: at most "
-                                  f"14). Recorded as a protocol deviation.")
+                                  f"14).")
 
     if st.blocks and now - max(b.started_at for b in st.blocks) > timedelta(hours=12):
         c.warnings.append(f"S{session} started {st.started_at:%Y-%m-%d %H:%M}; this block "

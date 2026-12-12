@@ -20,8 +20,6 @@ plan.json no contiene la contraseña, solo qué símbolos NO objetivo atender.
 """
 from __future__ import annotations
 
-import csv
-import json
 import random
 import secrets
 from dataclasses import dataclass, field
@@ -29,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional, Sequence
 
+from neurolock import secure_io as sio
 from neurolock.session_schema import find_sessions, utc_now
 
 # Protocolo (†: confirmar antes del envío al comité)
@@ -81,9 +80,8 @@ def get_plan(root: str | Path, subject: str, session: int,
     if session not in PROTOCOL:
         raise ValueError(f"Session must be 1–3, got {session}")
     path = _session_dir(Path(root), subject, session) / "plan.json"
-    if path.exists():
-        d = json.loads(path.read_text(encoding="utf-8"))
-        return SessionPlan(**d)
+    if sio.exists(path):
+        return SessionPlan(**sio.read_json(path))
     rng = random.Random(secrets.randbits(64))     # unpredictable, recorded once
     order = [t for t, n in PROTOCOL[session].items() for _ in range(n)]
     rng.shuffle(order)
@@ -96,8 +94,7 @@ def get_plan(root: str | Path, subject: str, session: int,
             plan.naive_condition, plan.naive_symbols = "other3", sorted(rng.sample(others, 3))
         else:
             plan.naive_condition = "none"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(plan.__dict__, indent=2), encoding="utf-8")
+    sio.write_json(path, plan.__dict__)
     return plan
 
 
@@ -149,7 +146,7 @@ class SessionStatus:
 def session_status(root: str | Path, subject: str, session: int) -> SessionStatus:
     blocks = []
     for d in find_sessions(root, subject_id=subject, session_number=session):
-        meta = json.loads((d / "session.json").read_text(encoding="utf-8"))
+        meta = sio.read_json(d / "session.json")
         blocks.append(BlockRecord(meta["block_type"], _parse(meta["started_at"]),
                                   meta.get("quality", {}).get("verdict", "?"),
                                   (meta.get("result", {}).get("decision") or "")
@@ -223,7 +220,7 @@ def check_new_block(root: str | Path, subject: str, session: int, block_type: st
                           f"and record it as a failure to acquire.")
 
     plan_path = _session_dir(Path(root), subject, session) / "plan.json"
-    if plan_path.exists() and not c.errors:
+    if sio.exists(plan_path) and not c.errors:
         nxt = st.next_block(get_plan(root, subject, session))
         if nxt and nxt != block_type:
             c.warnings.append(f"The randomized plan says the next block is '{nxt}', not "
@@ -240,22 +237,12 @@ def add_incident(root: str | Path, subject: str, session: int, note: str) -> Pat
     if not note:
         raise ValueError("Empty note")
     path = _session_dir(Path(root), subject, session) / "incidents.csv"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    new = not path.exists()
-    with open(path, "a", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=INCIDENT_FIELDS)
-        if new:
-            w.writeheader()
-        w.writerow({"timestamp": utc_now(), "note": note})
-    return path
+    return sio.append_csv(path, INCIDENT_FIELDS, [{"timestamp": utc_now(), "note": note}])
 
 
 def incidents(root: str | Path, subject: str, session: int) -> list[dict]:
     path = _session_dir(Path(root), subject, session) / "incidents.csv"
-    if not path.exists():
-        return []
-    with open(path, newline="", encoding="utf-8") as f:
-        return list(csv.DictReader(f))
+    return sio.read_csv(path) if sio.exists(path) else []
 
 
 # ── Hoja de registro (Anexo C) ────────────────────────────────────────────────
@@ -263,7 +250,7 @@ def session_sheet(root: str | Path, subject: str, session: int) -> str:
     """Hoja de registro por sesión (Anexo C), en Markdown, desde los datos."""
     st = session_status(root, subject, session)
     plan_path = _session_dir(Path(root), subject, session) / "plan.json"
-    plan = get_plan(root, subject, session) if plan_path.exists() else None
+    plan = get_plan(root, subject, session) if sio.exists(plan_path) else None
     L = [f"# Session sheet — {subject} S{session}", "",
          "| Field | Value |", "|---|---|",
          f"| Participant code | {subject} |", f"| Session | S{session} |"]
@@ -272,7 +259,7 @@ def session_sheet(root: str | Path, subject: str, session: int) -> str:
         dur = (last.started_at - first.started_at).total_seconds() / 60 + 1
         L += [f"| Date and time | {first.started_at.astimezone():%Y-%m-%d %H:%M} |",
               f"| Duration (first to last block, approx.) | {dur:.0f} min |"]
-        meta0 = json.loads((first.path / "session.json").read_text(encoding="utf-8"))
+        meta0 = sio.read_json(first.path / "session.json")
         chans = meta0.get("quality", {}).get("pre_scan_channels") or []
         if chans:
             L.append("| Channel quality at start | " + " ".join(

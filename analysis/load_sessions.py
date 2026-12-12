@@ -45,7 +45,8 @@ _GROUP = {"genuine": "genuine", "impostor_naive": "impostor"}
 def _load_schema_session(session_dir: Path) -> dict | None:
     """Sesión con session.json (neurolock/session_schema.py): la etiqueta la
     fijó el experimentador al grabar, no hace falta labels.csv."""
-    meta = json.loads((session_dir / "session.json").read_text(encoding="utf-8"))
+    from neurolock import secure_io as sio
+    meta = sio.read_json(session_dir / "session.json")
     if meta.get("block_type") not in _GROUP:
         return None                      # enrollment: no es un intento
     res = meta["result"]
@@ -70,14 +71,15 @@ def _load_schema_session(session_dir: Path) -> dict | None:
         "n_nontarget": res.get("n_nontarget"),
         "n_markers": None,
         "message": res.get("message"),
-        "has_epochs": (session_dir / "epochs.npz").exists(),
+        "has_epochs": sio.exists(session_dir / "epochs.npz"),
         "has_erp_data": False,
         "session_dir": str(session_dir),
     }
 
 
 def _load_one_session(session_dir: Path, labels: dict[str, str]) -> dict | None:
-    if (session_dir / "session.json").exists():
+    from neurolock import secure_io as sio
+    if sio.exists(session_dir / "session.json"):
         return _load_schema_session(session_dir)
     # Formato anterior (auth_result.json + labels.csv manual)
     auth_path = session_dir / "auth_result.json"
@@ -150,7 +152,8 @@ def load_all_sessions(logs_dir: str | Path = "logs",
     rows = []
     # Sesiones con esquema: logs/<sujeto>/S<n>/<fecha>_<tipo>/ (cualquier
     # profundidad); formato anterior: logs/<id>/auth_result.json.
-    dirs = sorted({p.parent for p in logs_dir.rglob("session.json")} |
+    from neurolock import secure_io as sio
+    dirs = sorted(set(sio.find_dirs(logs_dir, "session.json")) |
                   {p.parent for p in logs_dir.rglob("auth_result.json")})
     for session_dir in dirs:
         if "20260907" <= session_dir.name[:8] <= "20260910":

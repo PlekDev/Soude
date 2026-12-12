@@ -72,6 +72,8 @@ Datos de desarrollo, validación y producción no comparten almacén.
 - `.gitignore` y detección de secretos en *pre-commit* y CI. [P]
 - Rotación periódica de claves y bóveda de secretos. [E]
 - Cifrado de disco/volumen para `SOUDE_DATA_DIR` según protocolo. [P] (procedimiento)
+- **Datos de sesión cifrados en la aplicación** (`neurolock/secure_io.py`), además del cifrado de volumen: con `SOUDE_DATA_KEY`, cada archivo de `logs/` se guarda en AES-256-GCM con su nombre como dato autenticado. Así se protegen copias, respaldos y el equipo encendido, y la contraseña (deducible de `markers.csv` y del propio EEG) no queda en claro. La clave es distinta de la de plantillas. Las copias legibles solo se generan con `tools/decrypt_logs.py`, hacia un volumen cifrado. [P]
+- **Custodia de `SOUDE_DATA_KEY`:** perderla es perder los datos del estudio. Se guardan dos copias fuera del equipo (por ejemplo, gestor de contraseñas del investigador principal y sobre sellado con el asesor), nunca junto a los respaldos de `logs/`. [P] (procedimiento)
 
 ### 4.3. Integridad del flujo y anti-replay
 
@@ -173,6 +175,7 @@ Cada control [P] debe tener una prueba o un procedimiento comprobable:
 |---|---|
 | Cifrado de plantilla y objetivos (AES-256-GCM), clave externa | [P] |
 | Factor de identidad (K + ID) con conjunto de fondo cifrado | [P] |
+| Datos de sesión cifrados en la aplicación (AES-256-GCM, clave propia) | [P] |
 | Pseudonimización y separación de dominios | [P] |
 | Compuerta de calidad y rechazo seguro | [P] |
 | Validación de stream, jitter, secuencia aleatoria, detección de duplicados | [P] |

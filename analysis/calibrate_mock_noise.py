@@ -65,16 +65,16 @@ def simulated_sigma(noise_scale: float, seconds: int = 120, seed: int = 0) -> fl
 def windows_from_sessions(dirs: list[Path]) -> list[np.ndarray]:
     """Ventanas de sesiones grabadas.  Acepta carpetas de sesión o raíces
     (p. ej. logs/P01): usa continuous.npz si existe, si no epochs.npz."""
+    from neurolock import secure_io as sio
     from neurolock.session_schema import find_sessions
     out = []
     for root in dirs:
         for d in (find_sessions(root) or [root]):
-            if (d / "continuous.npz").exists():
-                with np.load(d / "continuous.npz") as z:
-                    out += split_windows(z["eeg"])
-            elif (d / "epochs.npz").exists():
-                with np.load(d / "epochs.npz") as z:
-                    out += [z[k] for k in z.files if k.startswith(("raw_", "epoch_"))]
+            if sio.exists(d / "continuous.npz"):
+                out += split_windows(sio.load_npz(d / "continuous.npz")["eeg"])
+            elif sio.exists(d / "epochs.npz"):
+                z = sio.load_npz(d / "epochs.npz")
+                out += [v for k, v in z.items() if k.startswith(("raw_", "epoch_"))]
     return out
 
 

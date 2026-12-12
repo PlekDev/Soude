@@ -150,17 +150,17 @@ def load_session(path: Path) -> SessionData:
     markers: list[MarkerRow] = []
 
     # markers.csv
+    from neurolock import secure_io as sio
     csv_path = path / "markers.csv"
-    if csv_path.exists():
-        with open(csv_path, newline="") as f:
-            for row in csv.DictReader(f):
-                markers.append(MarkerRow(
-                    index=int(row["index"]),
-                    image_id=int(row["image_id"]),
-                    is_target=bool(int(row["is_target"])),
-                    buffer_index=int(row["buffer_index"]),
-                    timestamp=float(row["timestamp"]),
-                ))
+    if sio.exists(csv_path):
+        for row in sio.read_csv(csv_path):
+            markers.append(MarkerRow(
+                index=int(row["index"]),
+                image_id=int(row["image_id"]),
+                is_target=bool(int(row["is_target"])),
+                buffer_index=int(row["buffer_index"]),
+                timestamp=float(row["timestamp"]),
+            ))
 
     # ISI computation
     for i in range(1, len(markers)):
@@ -170,10 +170,10 @@ def load_session(path: Path) -> SessionData:
     # baseline (pre_samples); older sessions store epoch_<i> without it.
     npz_path = path / "epochs.npz"
     n_saved = 0
-    if npz_path.exists():
-        data = np.load(str(npz_path))
-        pre = int(data["pre_samples"]) if "pre_samples" in data.files else 0
-        n_saved = sum(1 for k in data.files if k != "pre_samples")
+    if sio.exists(npz_path):
+        data = sio.load_npz(npz_path)
+        pre = int(data["pre_samples"]) if "pre_samples" in data else 0
+        n_saved = sum(1 for k in data if k != "pre_samples")
         for m in markers:
             for key in (f"raw_{m.index:04d}", f"epoch_{m.index:04d}"):
                 if key in data:
@@ -185,7 +185,7 @@ def load_session(path: Path) -> SessionData:
     auth_result = {}
     erp_data = None
     json_path = path / "auth_result.json"
-    if (path / "session.json").exists():
+    if sio.exists(path / "session.json"):
         auth_result, erp_data = _schema_result(path)
     elif json_path.exists():
         with open(json_path) as f:
@@ -1082,18 +1082,18 @@ class DebugViewer(QMainWindow):
         if not LOGS_DIR.exists():
             return
         # Any depth: logs/<subject>/S<n>/<date>_<type>/ and older flat logs/<id>/
-        sessions = sorted({p.parent for p in LOGS_DIR.rglob("markers.csv")},
+        from neurolock import secure_io as sio
+        sessions = sorted(sio.find_dirs(LOGS_DIR, "markers.csv"),
                           key=lambda d: d.name, reverse=True)
         for s in sessions:
             # Quick peek at result
             ar_path = s / "auth_result.json"
-            if (s / "session.json").exists():
+            if sio.exists(s / "session.json"):
                 ar_path = s / "session.json"
             badge = ""
-            if ar_path.exists():
+            if sio.exists(ar_path):
                 try:
-                    with open(ar_path) as f:
-                        ar = json.load(f)
+                    ar = sio.read_json(ar_path)
                     ar = ar.get("result", ar)
                     badge = " ✓" if ar.get("granted") else (" ·" if ar.get("decision") == "NONE" else " ✗")
                 except Exception:

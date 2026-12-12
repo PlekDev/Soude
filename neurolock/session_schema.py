@@ -22,8 +22,6 @@ sensibles (SECURITY.md) y no se suben al repositorio (.gitignore).
 """
 from __future__ import annotations
 
-import csv
-import json
 import re
 import subprocess
 from dataclasses import asdict
@@ -184,21 +182,22 @@ def validate(meta: dict) -> None:
 def find_sessions(root: str | Path, **filters) -> list[Path]:
     """Carpetas de sesión bajo ``root`` (cualquier profundidad), en orden.
     filters: subject_id=..., session_number=..., block_type=... (de session.json)."""
+    from neurolock import secure_io as sio
     out = []
-    for f in sorted(Path(root).rglob("session.json")):
+    for d in sio.find_dirs(root, "session.json"):
         if filters:
-            meta = json.loads(f.read_text(encoding="utf-8"))
+            meta = sio.read_json(d / "session.json")
             if any(meta.get(k) != v for k, v in filters.items()):
                 continue
-        out.append(f.parent)
+        out.append(d)
     return out
 
 
 def load_continuous(session_dir: str | Path) -> dict:
     """Señal continua: eeg (n, 8) µV, accelerometer, gyroscope, battery,
     first_sample_index (mismo índice que markers.csv), sample_rate, channels."""
-    with np.load(Path(session_dir) / "continuous.npz") as z:
-        out = {k: z[k] for k in z.files}
+    from neurolock import secure_io as sio
+    out = sio.load_npz(Path(session_dir) / "continuous.npz")
     for k in ("first_sample_index", "sample_rate"):
         out[k] = int(out[k])
     out["channels"] = [str(c) for c in out["channels"]]
@@ -207,18 +206,16 @@ def load_continuous(session_dir: str | Path) -> dict:
 
 def load_session(session_dir: str | Path) -> tuple[dict, list[dict], dict[int, np.ndarray]]:
     """(meta validado, filas de markers.csv, {índice: ventana cruda})."""
+    from neurolock import secure_io as sio
     d = Path(session_dir)
-    meta = json.loads((d / "session.json").read_text(encoding="utf-8"))
+    meta = sio.read_json(d / "session.json")
     validate(meta)
-    with open(d / "markers.csv", newline="", encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
+    rows = sio.read_csv(d / "markers.csv")
     raws: dict[int, np.ndarray] = {}
-    npz = d / "epochs.npz"
-    if npz.exists():
-        with np.load(npz) as z:
-            for k in z.files:
-                if k.startswith("raw_"):
-                    raws[int(k[4:])] = z[k]
+    if sio.exists(d / "epochs.npz"):
+        for k, v in sio.load_npz(d / "epochs.npz").items():
+            if k.startswith("raw_"):
+                raws[int(k[4:])] = v
     return meta, rows, raws
 
 

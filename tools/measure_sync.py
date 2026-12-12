@@ -146,6 +146,12 @@ def analyse(engine: BrainEngine, markers, painted: dict, vep: bool, plan,
     res["clock"] = clock
     if clock:
         res["marker_alignment"] = sync.marker_alignment(bidx, ts, clock)
+        recv = [m.received_index for m in markers if m.received_index is not None]
+        if len(recv) == len(markers):
+            # old assignment (samples received so far), for comparison
+            res["received_alignment"] = sync.marker_alignment(recv, ts, clock)
+    from neurolock.brain_engine import MARKER_ASSIGNMENT
+    res["marker_assignment"] = MARKER_ASSIGNMENT
     res["lost_samples"] = engine.lost_samples
     res["counter_available"] = engine._last_counter is not None   # else losses are invisible
     eeg = None
@@ -173,8 +179,14 @@ def verdicts(res: dict) -> list[str]:
                  f"(tolerance {100 * RATE_TOL:.0f} %)")
     ma = res.get("marker_alignment")
     if ma:
+        ra = res.get("received_alignment")
+        if ra:
+            v.append(f"     received-count assignment (block-quantized, for comparison): max "
+                     f"deviation {ra['max_abs_dev_ms']:.1f} ms, sd {ra['sd_ms']:.1f} ms")
         dev = ma["max_abs_dev_ms"]
-        v.append(f"{'OK ' if dev <= SYNC_TOL_S * 1e3 else 'FAIL'} marker alignment: max deviation "
+        v.append(f"{'OK ' if dev <= SYNC_TOL_S * 1e3 else 'FAIL'} marker alignment "
+                 f"({res.get('marker_assignment')}; same clock, so not an independent check — "
+                 f"the VEP is): max deviation "
                  f"{dev:.1f} ms, sd {ma['sd_ms']:.1f} ms, range {ma['max_ms'] - ma['min_ms']:.1f} ms "
                  f"(gate tolerance {SYNC_TOL_S * 1e3:.0f} ms on the max deviation)")
     pd = res.get("paint_delay", {})

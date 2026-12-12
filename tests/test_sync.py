@@ -63,3 +63,35 @@ def test_lost_samples_detected_and_epochs_rejected():
     gap_index = eng._gaps[0][0]
     mid = type(m1)(image_id=3, buffer_index=gap_index - 50, timestamp=0.0)
     assert ext.read_raw(mid) == (None, "lost_samples")    # gap inside the window
+
+
+def test_assign_sample_uses_arrival_clock():
+    """Sample due at the stimulus time from the fastest arrivals, never
+    behind what was already received; falls back until the clock is trusted."""
+    from neurolock.brain_engine import MARKER_CLOCK_MIN_PACKETS
+    eng = BrainEngine(device=MockUnicorn())
+    assert eng.assign_sample(5.0, 123) == 123                         # no packets yet
+    for j in range(1, MARKER_CLOCK_MIN_PACKETS + 10):
+        k = 4 * j
+        jitter = 0.0 if j % 5 == 0 else 0.006                         # some packets late
+        eng._offsets.append((100.0 + k / SAMPLE_RATE + 0.02 + jitter) - k / SAMPLE_RATE)
+    # min offset = 100.02 → the sample due at t = 100.02 + 1000/250 is 1000
+    assert eng.assign_sample(100.02 + 1000 / SAMPLE_RATE, 996) == 1000
+    assert eng.assign_sample(100.02 + 1000 / SAMPLE_RATE, 1004) == 1004   # never behind received
+
+
+def test_live_markers_are_not_block_quantized():
+    eng = BrainEngine(device=MockUnicorn())
+    eng.start()
+    try:
+        assert eng.wait_for_signal(1.5)
+        ms = []
+        for _ in range(40):
+            ms.append(eng.mark_stimulus(1))
+            time.sleep(0.023)
+    finally:
+        eng.stop()
+    assigned = np.array([m.buffer_index for m in ms])
+    received = np.array([m.received_index for m in ms])
+    assert (assigned >= received).all()
+    assert (received % 4 == 0).all() and (assigned % 4 != 0).any()    # block-quantized vs not

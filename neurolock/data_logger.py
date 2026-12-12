@@ -163,7 +163,9 @@ class SessionLogger:
                 "n_target": result.n_target, "n_nontarget": result.n_nontarget,
                 "n_rejected": result.n_rejected,
             }
-        device = {"type": type(engine._device).__name__ if engine is not None else "unknown"}
+        from neurolock.brain_engine import MARKER_ASSIGNMENT
+        device = {"type": type(engine._device).__name__ if engine is not None else "unknown",
+                  "marker_assignment": MARKER_ASSIGNMENT if engine is not None else None}
         return {
             "schema_version": schema.SCHEMA_VERSION,
             "session_id": self.session_id,
@@ -217,8 +219,8 @@ class SessionLogger:
                 for q in channel_quality(raw)]
 
     def _write_markers(self, records) -> None:
-        fields = ["index", "image_id", "is_target", "buffer_index", "timestamp",
-                  "valid", "reject_reason"]
+        fields = ["index", "image_id", "is_target", "buffer_index", "received_index",
+                  "timestamp", "valid", "reject_reason"]
         with open(self._dir / "markers.csv", "w", newline="", encoding="utf-8") as f:
             w = csv.DictWriter(f, fieldnames=fields)
             w.writeheader()
@@ -227,6 +229,8 @@ class SessionLogger:
                 w.writerow({"index": i, "image_id": r["image_id"],
                             "is_target": int(bool(r["is_target"])),
                             "buffer_index": m.buffer_index if m else "",
+                            "received_index": (m.received_index if m and
+                                               m.received_index is not None else ""),
                             "timestamp": f"{m.timestamp:.6f}" if m else "",
                             "valid": int(bool(r.get("valid"))),
                             "reject_reason": r.get("reason", "")})

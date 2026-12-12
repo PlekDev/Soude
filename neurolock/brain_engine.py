@@ -50,6 +50,14 @@ CHANNEL_NAMES = ["Fz", "C3", "Cz", "C4", "Pz", "PO7", "Oz", "PO8"]
 
 GETDATA_BLOCK = 4          # samples pulled per call (~16 ms at 250 Hz)
 
+# Marker → sample assignment.  "arrival-clock": the sample due at the
+# stimulus time, from the packet-arrival clock (removes the read-block
+# quantization); "received": samples received so far (old behaviour).
+MARKER_ASSIGNMENT = os.environ.get("SOUDE_MARKER_ASSIGNMENT", "arrival-clock").strip() or \
+    "arrival-clock"
+MARKER_CLOCK_WINDOW_S = 5
+MARKER_CLOCK_MIN_PACKETS = 50      # ~0.8 s of packets before the clock is trusted
+
 # Unicorn Hybrid Black native stream layout (17 cols):
 # 0..7: EEG (8) | 8..10: Accel (3) | 11..13: Gyro (3) | 14: Battery (1) | 15: Counter (1) | 16: Validation (1)
 UNICORN_TOTAL_COLS = 17
@@ -104,9 +112,10 @@ class UnicornDataPacket:
 class StimulusMarker:
     """Records a single stimulus event with its buffer position and wall-clock time."""
     image_id: int
-    buffer_index: int          # Write-head position in ring buffer at flash time
+    buffer_index: int          # sample assigned to the stimulus (see BrainEngine.mark_stimulus)
     timestamp: float           # time.perf_counter() value for external alignment
     is_target: bool = False
+    received_index: Optional[int] = None   # samples received at flash time (block-quantized)
 
 
 class UnicornInterface(ABC):
@@ -614,11 +623,15 @@ class BrainEngine:
         self._gaps: list[tuple[int, int]] = []
         self._last_counter: Optional[int] = None
         self._arrivals: deque = deque(maxlen=60 * 60 * SAMPLE_RATE // GETDATA_BLOCK)
+        # Arrival-clock offsets t − k/fs of recent packets (marker assignment)
+        self._offsets: deque = deque(maxlen=MARKER_CLOCK_WINDOW_S * SAMPLE_RATE // GETDATA_BLOCK)
 
     def _record_packet(self, packet: "UnicornDataPacket", first_index: int) -> None:
         now = time.perf_counter()
         with self._diag_lock:
-            self._arrivals.append((now, first_index + len(packet.eeg)))
+            k = first_index + len(packet.eeg)
+            self._arrivals.append((now, k))
+            self._offsets.append(now - k / SAMPLE_RATE)
             if packet.counter is None or len(packet.counter) == 0:
                 return
             c = np.asarray(packet.counter, dtype=np.int64)
@@ -627,6 +640,9 @@ class BrainEngine:
             for i in np.nonzero(c - prev > 1)[0]:
                 lost = int(c[i] - prev[i] - 1)
                 self._gaps.append((first_index + int(i), lost))
+                # after a loss the sample index ↔ time relation shifts: restart
+                self._offsets.clear()
+                self._offsets.append(now - k / SAMPLE_RATE)
                 logger.warning("%d sample(s) lost in transmission before buffer index %d",
                                lost, first_index + int(i))
             self._last_counter = int(c[-1])
@@ -717,14 +733,33 @@ class BrainEngine:
                     return
                 time.sleep(0.01)
 
+    def assign_sample(self, ts: float, received: int) -> int:
+        """Sample index due at perf_counter time ``ts``.
+
+        ``received`` (samples received so far) lags the stimulus by the read
+        block (4 samples = 16 ms) and transmission jitter.  Instead, the
+        arrival clock: packets that arrived fastest in the last
+        MARKER_CLOCK_WINDOW_S give t = a + k / fs with a = min(t − k/fs), so
+        the sample due at ``ts`` is (ts − a)·fs.  A constant transmission
+        latency remains (the same for every block).  Falls back to
+        ``received`` until enough packets have arrived."""
+        with self._diag_lock:
+            if len(self._offsets) < MARKER_CLOCK_MIN_PACKETS:
+                return received
+            a = min(self._offsets)
+        return max(received, int(round((ts - a) * SAMPLE_RATE)))
+
     def mark_stimulus(self, image_id: int) -> StimulusMarker:
-        buf_idx = self._buffer.total_written
         ts = time.perf_counter()
+        received = self._buffer.total_written
+        buf_idx = self.assign_sample(ts, received) if MARKER_ASSIGNMENT == "arrival-clock" \
+            else received
 
         marker = StimulusMarker(
             image_id=image_id,
             buffer_index=buf_idx,
             timestamp=ts,
+            received_index=received,
         )
         with self._markers_lock:
             self._markers.append(marker)

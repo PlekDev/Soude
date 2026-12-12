@@ -168,7 +168,7 @@ Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 
 
 Confirmar los 20 ms y el 1 % con la medición de sincronía (`tools/measure_sync.py`: modo de tiempos y modo VEP), y los 5 epochs por clase y los 50 µV con la primera sesión técnica con el casco (sin participantes del estudio).
 
-En el simulador, solo el bloque de lectura de 4 muestras (16 ms) ya produce una desviación máxima de alineación de unos 11 ms. El Bluetooth real añadirá jitter, así que la tolerancia de 20 ms podría quedar justa y abortar bloques válidos. Si la medición lo confirma, hay dos opciones: ampliar la tolerancia, o asignar a cada marcador la muestra estimada por el reloj de llegadas en lugar del total recibido, lo que elimina la cuantización del bloque.
+En el simulador, solo el bloque de lectura de 4 muestras (16 ms) ya produce una desviación máxima de alineación de unos 11 ms. El Bluetooth real añadirá jitter, así que la tolerancia de 20 ms podría quedar justa y abortar bloques válidos. **Hecho:** cada marcador recibe ahora la muestra estimada por el reloj de llegadas (`SOUDE_MARKER_ASSIGNMENT=arrival-clock`, por defecto). En el simulador, la desviación máxima baja de 7,6 a 1,5 ms. `markers.csv` guarda ambos índices, así que la asignación anterior se puede reconstruir. La sesión técnica confirma con el VEP que la cadena real no tiene desfases grandes ni jitter; si el reloj de llegadas fallara con el Bluetooth real, se vuelve a `received` con la variable de entorno.
 
 ### 9.6. Ruido del simulador
 

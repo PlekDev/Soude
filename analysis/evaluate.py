@@ -46,7 +46,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock.biometrics import enroll  # noqa: E402
-from neurolock.identity import BackgroundSet, block_features, fit_identity  # noqa: E402
+from neurolock.identity import (  # noqa: E402
+    BackgroundSet, block_features, fit_identity, global_z_cut,
+)
 from neurolock.decision import ACCEPT  # noqa: E402
 from neurolock.quality import OK, expected_markers  # noqa: E402
 from neurolock.session_schema import (  # noqa: E402
@@ -152,13 +154,19 @@ class IdentityProvider:
         self.own = own
         self.background = BackgroundSet({s: [X[t] for X, t in f] for s, f in own.items()})
         self._cache: dict = {}
+        try:        # global cut from everyone's S1 (operating point, §9.2)
+            self.z_cut = global_z_cut(own, self.background)
+        except ValueError as exc:
+            logger.warning("No global identity cut: %s", exc)
+            self.z_cut = None
 
     def get(self, owner: str, attacker: str = ""):
         exclude = frozenset({attacker}) if attacker and attacker != owner else frozenset()
         key = (owner, exclude)
         if key not in self._cache:
             try:
-                self._cache[key] = fit_identity(self.own[owner], self.background, owner, exclude)
+                self._cache[key] = fit_identity(self.own[owner], self.background, owner, exclude,
+                                                z_cut=self.z_cut)
             except (ValueError, KeyError) as exc:
                 logger.warning("No identity model for %s (excluding %s): %s",
                                owner, set(exclude), exc)

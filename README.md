@@ -16,7 +16,7 @@ Born at the **Br41n.IO Hackathon** (team SOUDE); now under active development to
 4. Epochs (800 ms post-stimulus) are band-passed 1–10 Hz + 60 Hz notch, baseline-corrected, artifact-rejected (>100 µV p-p) and averaged per class.
 5. With an enrolled template, access is **granted** only if both factors pass (primary system **K + ID**):
    - **K** (knowledge): a shrinkage-LDA classifier's evidence that the password images evoked a P300, accumulated by an SPRT;
-   - **ID** (identity): a second LDA, trained on the user's own target responses against those of other enrolled participants (background set), must score at or above the user's threshold, fixed on their enrollment session.
+   - **ID** (identity): a second LDA, trained on the user's own target responses against those of other enrolled participants (background set), must score at or above the user's threshold. The score is normalized against other participants' enrollment responses and cut at a global level set for a 20 % false-accept target on enrollment data (stored in the background set).
 
    Without a template the app falls back to an amplitude rule (target-vs-non-target difference in 250–500 ms above a fixed threshold and 1.5× the pre-stimulus noise). A template enrolled without a background set (fewer than 5 other participants) decides with K only, and says so.
 

@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock.biometrics import KEY_ENV_VAR, key_from_env  # noqa: E402
 from neurolock.identity import (  # noqa: E402
-    DEFAULT_BACKGROUND, MIN_BACKGROUND_SUBJECTS, BackgroundSet,
+    DEFAULT_BACKGROUND, MIN_BACKGROUND_SUBJECTS, Z_FAR_TARGET, BackgroundSet, background_z_cut,
 )
 
 
@@ -51,8 +51,14 @@ def main() -> int:
     if not bg.blocks:
         print(f"ERROR: no valid S1 enrollment blocks under {args.logs}", file=sys.stderr)
         return 1
-    bg.save(args.out, key)
     n = len(bg.blocks)
+    try:
+        bg.meta["z_cut"] = background_z_cut(bg)
+        bg.meta["z_far_target"] = Z_FAR_TARGET
+        print(f"Global identity cut (FAR target {Z_FAR_TARGET:.0%} on S1): z ≥ {bg.meta['z_cut']:+.3f}")
+    except ValueError as exc:
+        print(f"AVISO: sin corte global ({exc}); los umbrales usarán el igual error de S1.")
+    bg.save(args.out, key)
     print(f"Background set → {args.out}: {n} participants, "
           f"{sum(len(b) for b in bg.blocks.values())} blocks")
     if n <= MIN_BACKGROUND_SUBJECTS:

@@ -242,8 +242,12 @@ def enroll(blocks: Sequence[EnrollmentBlock], subject_id: str, target_ids: Seque
     if background is not None:
         from neurolock.identity import block_features, fit_identity
         try:
+            z_cut = background.meta.get("z_cut")
             identity = fit_identity([block_features(b.epochs) for b in good], background,
-                                    subject_id, exclude)
+                                    subject_id, exclude, z_cut=z_cut)
+            if z_cut is None:
+                logger.warning("Background set has no global z cut: identity threshold "
+                               "falls back to the S1 equal error rate")
             identity_note = ""
         except ValueError as exc:
             identity_note = str(exc)

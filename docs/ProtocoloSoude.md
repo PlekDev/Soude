@@ -210,7 +210,7 @@ Se atenderá la normativa aplicable en México en materia de protección de dato
 
 - **Procesamiento:** filtrado, extracción de épocas, rechazo de artefactos y compuerta de calidad definidos antes de analizar los datos (se fija el procedimiento antes de ver los resultados de impostores).
 - **Evaluación:** plantilla construida solo con S1; evaluación con S2 y S3. Nunca se usan datos de la misma sesión para entrenar y evaluar.
-- **Sistema principal:** acepta solo si ambos factores aceptan. El umbral del factor de identidad se fija para cada participante con sus datos de S1, con un criterio definido en el plan de análisis antes de ver los resultados de S2/S3. Al evaluar a un participante como impostor informado contra la plantilla de otro, sus datos se excluyen del conjunto de comparación de esa plantilla, para simular a un atacante que no está en el sistema.
+- **Sistema principal:** acepta solo si ambos factores aceptan. El umbral del factor de identidad se fija solo con datos de S1, con un criterio definido en el plan de análisis antes de ver los resultados de S2/S3 (puntaje normalizado respecto a los demás participantes y un corte común para una tasa objetivo de aceptación de impostores). Al evaluar a un participante como impostor informado contra la plantilla de otro, sus datos se excluyen del conjunto de comparación de esa plantilla, para simular a un atacante que no está en el sistema.
 - **Métricas:** FAR (separadas para T1 y T2), FRR, EER, curva ROC y AUC, tasa de fallo de adquisición y tiempo de autenticación.
 - **Incertidumbre:** intervalos de confianza por bootstrap remuestreando **participantes**, no sesiones.
 - **Análisis de sensibilidad:** número de bloques de enrolamiento, número de épocas por decisión.

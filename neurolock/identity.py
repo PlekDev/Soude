@@ -9,10 +9,13 @@ participante con las de OTROS participantes (modelo de fondo):
     modelo   LDA con shrinkage: épocas objetivo propias (S1) vs. épocas
              objetivo de los participantes del fondo
     puntaje  suma del LLR recortado sobre las épocas contraseña del intento
-    umbral   fijado SOLO con S1, en el punto de igual error entre
-               genuinos   bloques propios retenidos (leave-one-block-out)
-               impostores bloques S1 de cada participante del fondo,
-                          puntuados con un modelo que NO lo incluyó
+    umbral   fijado SOLO con S1.  Impostores = bloques S1 de cada participante
+             del fondo, puntuados con un modelo que NO lo incluyó.  El puntaje
+             se normaliza con ellos (z = (s − μ) / σ) y se aplica un corte
+             global en z: el cuantil (1 − Z_FAR_TARGET) de los z de impostores
+             de S1 de todos los participantes, calculado al construir el
+             fondo.  Sin corte global se usa el igual error por participante
+             (genuinos: bloques propios retenidos, leave-one-block-out).
     decisión ACCEPT  ⇔  K acepta (SPRT)  y  puntaje ≥ umbral
 
 El conjunto de fondo (``BackgroundSet``) son características (medias de
@@ -37,6 +40,7 @@ from neurolock.decision import EpochClassifier, SPRTConfig, extract_features
 logger = logging.getLogger(__name__)
 
 MIN_BACKGROUND_SUBJECTS = 5
+Z_FAR_TARGET = 0.20     # operating point (docs/PlanAnalisis.md §9.2)
 IDENTITY_FORMAT_VERSION = 1
 _BKG_MAGIC = b"SOUDEBKG"
 BACKGROUND_FORMAT_VERSION = 1
@@ -160,7 +164,8 @@ def _train(own: Sequence[np.ndarray], bg: np.ndarray) -> EpochClassifier:
 
 def fit_identity(own_blocks: Sequence[tuple[np.ndarray, np.ndarray]], background: BackgroundSet,
                  subject: str, exclude: Iterable[str] = (),
-                 min_subjects: int = MIN_BACKGROUND_SUBJECTS) -> IdentityModel:
+                 min_subjects: int = MIN_BACKGROUND_SUBJECTS,
+                 z_cut: float | None = None) -> IdentityModel:
     """Modelo de identidad de ``subject`` con sus bloques S1 (X, máscara
     objetivo).  ``exclude``: participantes que no deben estar en el fondo ni
     en el umbral (p. ej. el atacante en una evaluación)."""
@@ -179,8 +184,11 @@ def fit_identity(own_blocks: Sequence[tuple[np.ndarray, np.ndarray]], background
     for other in others:
         m = _train(own_t, background.targets(ex | {other}))
         impostor += [clipped_sum(m.llr_features(b)) for b in background.blocks[other]]
-    thr = eer_threshold(genuine, impostor)
     mu, sd = float(np.mean(impostor)), float(np.std(impostor)) or 1.0
+    if z_cut is None:
+        thr, criterion = eer_threshold(genuine, impostor), "S1 equal error rate"
+    else:
+        thr, criterion = mu + z_cut * sd, f"normalized, global z cut {z_cut:+.3f}"
     logger.info("Identity model %s: %d background participants, threshold %.2f",
                 subject, len(others), thr)
     return IdentityModel(model, thr, {"n_background_subjects": len(others),
@@ -190,7 +198,27 @@ def fit_identity(own_blocks: Sequence[tuple[np.ndarray, np.ndarray]], background
                                       # statistics of S1 (z = (s - mu) / sd)
                                       "imp_mu": mu, "imp_sd": sd,
                                       "imp_z": [(x - mu) / sd for x in impostor],
-                                      "criterion": "S1 equal error rate"})
+                                      "z_cut": z_cut, "criterion": criterion})
+
+
+def global_z_cut(own: dict[str, Sequence[tuple[np.ndarray, np.ndarray]]],
+                 background: BackgroundSet, far: float = Z_FAR_TARGET,
+                 min_subjects: int = MIN_BACKGROUND_SUBJECTS) -> float:
+    """Corte global en la escala z: cuantil (1 − far) de los z de impostores
+    de S1 de todos los participantes de ``own`` (sujeto → bloques (X, máscara
+    objetivo)).  Solo datos de S1."""
+    z = []
+    for subj, blocks in own.items():
+        z += fit_identity(blocks, background, subj, min_subjects=min_subjects).meta["imp_z"]
+    if not z:
+        raise ValueError("No participants to set the global z cut")
+    return float(np.quantile(z, 1 - far))
+
+
+def background_z_cut(background: BackgroundSet, far: float = Z_FAR_TARGET) -> float:
+    """global_z_cut usando los propios bloques del fondo (solo épocas objetivo)."""
+    own = {s: [(b, np.ones(len(b), bool)) for b in bl] for s, bl in background.blocks.items()}
+    return global_z_cut(own, background, far)
 
 
 # ── Configuración ─────────────────────────────────────────────────────────────

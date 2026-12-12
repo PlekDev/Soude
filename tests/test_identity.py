@@ -65,6 +65,20 @@ def test_identity_separates_and_respects_exclusions():
                      exclude={"B0", "B1", "B2"})                      # too few left
 
 
+def test_normalized_threshold_tracks_far_target():
+    """Global z cut at FAR target f: about f of S1 impostor scores pass."""
+    from neurolock.identity import global_z_cut
+    rng = np.random.default_rng(3)
+    people = {f"P{k}": _person_blocks(rng, rng.normal(0, 0.05, 128)) for k in range(8)}
+    bg = BackgroundSet({s: [X[t] for X, t in b] for s, b in people.items()})
+    cut = global_z_cut(people, bg, far=0.2)
+    m = fit_identity(people["P0"], bg, "P0", z_cut=cut)
+    assert m.threshold == pytest.approx(m.meta["imp_mu"] + cut * m.meta["imp_sd"])
+    assert m.z(m.threshold) == pytest.approx(cut)
+    z = np.concatenate([fit_identity(b, bg, s).meta["imp_z"] for s, b in people.items()])
+    assert (z >= cut).mean() == pytest.approx(0.2, abs=0.03)
+
+
 def test_eer_threshold():
     assert eer_threshold([3, 4, 5], [0, 1, 2]) == 3.0
     assert eer_threshold([], [1.0]) == float("inf")
@@ -112,6 +126,8 @@ def test_product_decision_matches_evaluation(cohort, tmp_path):
             for s, ds in enroll_dirs.items()}
     bg = BackgroundSet({s: [(lambda X, t: X[t])(*block_features(b.epochs)) for b in bl]
                         for s, bl in good.items()})
+    from neurolock.identity import background_z_cut
+    bg.meta["z_cut"] = background_z_cut(bg)          # what tools/build_background.py stores
     by_path = {b.path.as_posix(): b for b in blocks}
     for row in rows[:6]:
         owner, attacker = row["claimed"], row["attacker"]
@@ -120,5 +136,6 @@ def test_product_decision_matches_evaluation(cohort, tmp_path):
                      background=bg, exclude=excl).template
         r = by_path[row["block"]].pipe.with_template(tpl, b_veto=False).evaluate()
         assert r.method.startswith("sprt+id")
+        assert tpl.identity.meta["criterion"].startswith("normalized")
         assert r.id_score == pytest.approx(float(row["id_score"]))
         assert (r.decision == "ACCEPT") == (row["kid_accept"] == "True")

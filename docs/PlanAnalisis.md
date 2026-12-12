@@ -119,9 +119,9 @@ Comandos: `analysis/identity_experiment.py` y `analysis/evaluate.py` sobre `simu
 - el enrolamiento (`tools/enroll.py` y la app, con `tools/build_background.py`) y la decisión en línea;
 - `analysis/evaluate.py`, donde es el sistema de H2. El atacante de cada intento se excluye del fondo y del umbral; un participante necesita 5 otros en el fondo.
 
-`analysis/identity_experiment.py` usa la misma implementación; en la cohorte simulada 0 ambos scripts dan las mismas cifras (FRR 50,6 %, FAR-T1 0 %, FAR-T2 8,5 %) y la reducción de H2 es de +39,5 puntos [25,2–54,5]. SECURITY.md declara el uso de información derivada del EEG de terceros. El protocolo (`docs/ProtocoloSoude.md` §5.5, §7, §9.2, §10 y Anexo A) también lo declara.
+`analysis/identity_experiment.py` usa la misma implementación; en la cohorte simulada 0 ambos scripts dan las mismas cifras (FRR 50,6 %, FAR-T1 0 %, FAR-T2 8,5 %) y la reducción de H2 era de +39,5 puntos [25,2–54,5] con el umbral de igual error (ver §9.2 para el umbral final). SECURITY.md declara el uso de información derivada del EEG de terceros. El protocolo (`docs/ProtocoloSoude.md` §5.5, §7, §9.2, §10 y Anexo A) también lo declara.
 
-### 9.2. Punto de operación de ID
+### 9.2. Punto de operación de ID — **decidido: normalizado, FAR objetivo 20 %**
 
 Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`):
 
@@ -138,7 +138,11 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 - Con la normalización, el FAR-T2 observado en S2/S3 sigue al objetivo fijado en S1 (algo por debajo) y es el mismo en ambas semillas. Con el igual error por participante varía entre 8,5 y 12 % y el FRR entre 39 y 51 %.
 - El objetivo elige el compromiso. Con el 20 %, K + ID tiene menor FRR **y** menor FAR-T2 que la regla de amplitud, y el FAR-T2 baja a una cuarta parte del de K.
 
-**Propuesta:** umbral normalizado con FAR objetivo del **20 %** como punto de operación principal; se reportan también 5 y 10 % y la curva DET completa. Falta decidir y, si se aprueba, llevarlo al producto y a `evaluate.py` (hoy usan el igual error).
+**Decisión (2026-12-12):** umbral normalizado con FAR objetivo del **20 %** como punto de operación principal; 5 y 10 % y la curva DET completa se reportan como secundarios. Implementado en:
+- el producto: `tools/build_background.py` calcula el corte global y lo guarda en el conjunto de fondo; al enrolar se convierte en el umbral de la plantilla (μ + z·σ). Sin corte global, se usa el igual error y se avisa;
+- `analysis/evaluate.py`: corte global con los S1 de todo el estudio.
+
+`evaluate.py` reproduce las cifras del experimento: K + ID con FRR 28,6 / 32,4 % y FAR-T2 13,8 / 13,3 %; H2 +34,2 puntos [19,8–47,5] y +21,8 [8,3–34,3]. En la semilla 1, la reducción frente a la regla de amplitud es menor porque la regla acepta menos (35 %) a costa de rechazar al 65 % de los genuinos.
 
 ### 9.3. B: ¿veto o informativo? — **decidido: secundario**
 
@@ -146,7 +150,7 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 
 ### 9.4. Tamaño de muestra
 
-Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (en la cohorte 0, con K + ID ya en `evaluate.py`: +39,5 puntos [25,2–54,5]). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
+Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (con el umbral normalizado del 20 %: +34,2 [19,8–47,5] y +21,8 [8,3–34,3] puntos). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
 
 ### 9.5. Tolerancias de la compuerta
 

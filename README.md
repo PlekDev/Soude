@@ -42,7 +42,9 @@ Soude/
 │   ├── create_database.py     # recolección → data/dataset_phase2.csv
 │   ├── train_model.py         # entrenamiento con validación honesta
 │   └── test_model.py          # inferencia en vivo (espejo del entrenamiento)
-├── analysis/                  # FAR/FRR/EER/ROC de sesiones grabadas + experimentos
+├── analysis/                  # evaluación del estudio + experimentos
+│   ├── evaluate.py            # S1 → S2/S3: FRR, FAR T1/T2, FTA, bootstrap por participante
+│   ├── simulate_cohort.py     # cohorte simulada con el protocolo completo (ensayo sin casco)
 │   ├── decision_simulation.py # baseline vs K vs B vs K+B en simulación (rango de ruido)
 │   └── calibrate_mock_noise.py# escala de ruido del simulador desde EEG real (sin etiquetas)
 ├── tools/                     # utilerías standalone
@@ -185,6 +187,25 @@ reanalyze("logs/<id>", template=tpl)                           # K and B
 `markers.csv` reveals the password images: `logs/` is sensitive and git-ignored. Inspect a session with `python tools/debug_viewer.py logs/<id>`.
 
 ---
+
+## Evaluation
+
+```bash
+python analysis/evaluate.py --logs logs --out results/eval
+```
+
+Templates are enrolled **only from each participant's S1 blocks** that passed the quality gate; S2/S3 are only evaluated. With the common password, each genuine block is also scored against every other participant's template (T2, informed impostor); `impostor_naive` blocks give T1. Three systems are compared (baseline amplitude rule, K, K+B with the B veto): FRR, FAR-T1, FAR-T2, failure to acquire / enroll, SPRT decision time, and AUC/EER by threshold sweep (labelled optimistic). 95 % intervals come from a participant bootstrap (T2 pairs weighted by both participants). Sensitivity: repetitions per decision and enrollment blocks. Output: `report.md`, `attempts.csv`, `metrics.json`, `roc_T1.png`, `roc_T2.png`. The CNIB September 2026 sessions are excluded.
+
+### Dry run without the headset
+
+```bash
+python analysis/simulate_cohort.py --participants 20 --out data/sim_cohort
+python analysis/evaluate.py --logs data/sim_cohort --out results/sim_eval
+```
+
+Simulated participants differ in P300 latency, width, amplitude, topography, an individual N2 and noise, with day-to-day variation, and follow the protocol (S1: enrollment until 3 valid blocks; S2/S3: genuine blocks + one naive impostor who guesses). 5 % of blocks get a defect (flat channel, noise bursts, shifted markers) to exercise the quality gate. Everything is saved with the real session schema (device `SimulatedParticipant`, ground truth in `truth.json`) and the report is stamped **SIMULATED DATA**: it tests the analysis, it is not a result of the system.
+
+`analysis/run_analysis.py` / `load_sessions.py` are the older amplitude-only analysis, kept for sessions recorded before the schema.
 
 ## Key parameters
 

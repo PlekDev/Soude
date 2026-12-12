@@ -26,7 +26,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -46,13 +46,13 @@ INDEX_FIELDS = ["session_id", "subject_id", "session_number", "block_type", "sta
                 "quality", "decision", "method", "path"]
 
 
-def _timestamp() -> str:
-    return datetime.now().strftime("%Y%m%d_%H%M%S")
-
-
 class SessionLogger:
     def __init__(self, subject_id: str, session_number: int, block_type: str,
-                 session_id: Optional[str] = None, log_dir: Optional[Path] = None):
+                 session_id: Optional[str] = None, log_dir: Optional[Path] = None,
+                 started_at: Optional[datetime] = None, write_continuous: bool = True):
+        """started_at: only for simulated / imported data (default: now).
+        write_continuous=False skips continuous.npz / eeg.csv (simulations)."""
+        self._write_cont = write_continuous
         # Validar ANTES del escaneo: un error aquí no debe costar un bloque.
         if not schema.is_valid_pseudonym(subject_id):
             raise ValueError("subject_id must be a pseudonym (letters, digits, '-', '_')")
@@ -64,7 +64,8 @@ class SessionLogger:
         self.session_number = int(session_number)
         self.block_type = block_type
         self._root = log_dir or LOG_DIR
-        folder = f"{_timestamp()}_{block_type}"
+        self._clock = started_at
+        folder = f"{(started_at or datetime.now()).strftime('%Y%m%d_%H%M%S')}_{block_type}"
         rel = Path(subject_id) / f"S{self.session_number}" / folder
         n = 2
         while (self._root / rel).exists():            # two blocks in the same second
@@ -73,7 +74,8 @@ class SessionLogger:
         self._rel = rel
         self.session_id = session_id or f"{subject_id}_S{self.session_number}_{rel.name}"
         self._dir = self._root / rel
-        self._started_at = schema.utc_now()
+        self._started_at = (started_at.astimezone().isoformat(timespec="milliseconds")
+                            if started_at else schema.utc_now())
 
     @property
     def session_dir(self) -> Path:
@@ -95,7 +97,7 @@ class SessionLogger:
         self._dir.mkdir(parents=True, exist_ok=True)
         self._write_markers(records)
         self._write_epochs(records)
-        cont = self._write_continuous(engine, records)
+        cont = self._write_continuous(engine, records) if self._write_cont else None
         if cont:
             meta["continuous"] = cont
         (self._dir / "session.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -139,7 +141,8 @@ class SessionLogger:
                 "method": result.method, "message": result.message,
                 "rejection_reason": result.message if result.decision != "ACCEPT" else "",
                 "k": {"sprt_state": result.sprt_state, "log_lr": result.log_lr,
-                      "n_evidence_epochs": result.n_evidence_epochs},
+                      "n_evidence_epochs": result.n_evidence_epochs,
+                      "n_epochs_seen": result.n_epochs_seen},
                 "b": {"score": result.b_score, "threshold": result.b_threshold},
                 "baseline": {"delta_uv": result.delta_uv, "pre_sigma_uv": result.pre_sigma_uv,
                              "snr_db": result.snr_db, "target_peak_uv": result.target_peak_uv,
@@ -155,7 +158,8 @@ class SessionLogger:
             "session_number": self.session_number,
             "block_type": self.block_type,
             "started_at": self._started_at,
-            "ended_at": schema.utc_now(),
+            "ended_at": ((self._clock + timedelta(seconds=60)).astimezone()
+                         .isoformat(timespec="milliseconds") if self._clock else schema.utc_now()),
             "software": schema.software_info(),
             "device": device,
             "paradigm": schema.paradigm_params(paradigm_cfg),

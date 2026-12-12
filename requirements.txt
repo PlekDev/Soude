@@ -4,6 +4,7 @@ PyQt6
 pylsl
 pandas
 scikit-learn
+matplotlib
 python-dotenv
 pytest
 pyserial

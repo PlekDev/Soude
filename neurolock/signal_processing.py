@@ -70,6 +70,7 @@ class AuthResult:
     sprt_state: str = ""           # raw SPRT state, incl. CONTINUE (evidence exhausted)
     log_lr: Optional[float] = None # accumulated log-likelihood ratio (sprt only)
     n_evidence_epochs: int = 0     # password epochs used until the SPRT stopped
+    n_epochs_seen: int = 0         # stimuli presented until the SPRT stopped (decision time)
     n_rejected: int = 0            # epochs lost to artifacts / unavailable
     b_score: Optional[float] = None      # identity similarity vs. template (sprt+template)
     b_threshold: Optional[float] = None
@@ -318,6 +319,7 @@ class AuthenticationPipeline:
         # One record per marker, in order: what the session log stores.
         self._records: list[dict] = []
         self.quality = None          # QualityReport of the last evaluation
+        self._frozen_quality = None
         # B veto policy is fixed per pipeline (and logged) so a reanalysis
         # reproduces it; None = SOUDE_B_VETO environment variable.
         if b_veto is None:
@@ -409,7 +411,8 @@ class AuthenticationPipeline:
 
         # Quality gate (neurolock/quality.py): ABORT (setup problem) or RETRY
         # (transient) → no decision is made on this block.
-        q = self.assess_quality(expected_markers)
+        # A copy made by with_template() keeps the source block's report.
+        q = self._frozen_quality or self.assess_quality(expected_markers)
         if q.verdict != QUALITY_OK:
             logger.info("Quality gate: %s", q.message)
             return AuthResult(
@@ -554,6 +557,7 @@ class AuthenticationPipeline:
             sprt_state=sprt.state,
             log_lr=sprt.log_lr,
             n_evidence_epochs=sprt.n_evidence_epochs,
+            n_epochs_seen=sprt.n_epochs_seen,
             n_rejected=self._n_rejected,
             b_score=b_score,
             b_threshold=b_thr,
@@ -564,6 +568,23 @@ class AuthenticationPipeline:
         ``self.quality`` for the session log."""
         self.quality = assess_quality(self._records, expected_markers)
         return self.quality
+
+    def with_template(self, template, b_veto: Optional[bool] = None,
+                      sprt_config: Optional[SPRTConfig] = None) -> "AuthenticationPipeline":
+        """Offline copy that reuses the processed epochs with another template
+        (evaluation: one block scored against every template, no re-filtering)."""
+        import copy
+        other = AuthenticationPipeline(None, target_ids=sorted(self._target_ids),
+                                       template=template, b_veto=b_veto,
+                                       sprt_config=sprt_config or self._sprt_config)
+        if template is not None and set(template.target_ids) != self._target_ids:
+            raise ValueError("Template password differs from the block's targets")
+        other._averager = copy.deepcopy(self._averager)
+        other._ordered = list(self._ordered)
+        other._records = list(self._records)
+        other._n_rejected = self._n_rejected
+        other.quality = other._frozen_quality = self.quality
+        return other
 
     def get_records(self) -> list[dict]:
         """Per-marker records of the last evaluation (raw window, validity,

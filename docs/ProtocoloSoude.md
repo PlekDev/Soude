@@ -57,7 +57,7 @@ Estudio intra-sujeto con tres sesiones por participante, en días distintos (sep
 
 | Sesión | Propósito | Contenido |
 |---|---|---|
-| S1 | Enrolamiento | 4 bloques† de estimulación con la contraseña común; se construye la plantilla |
+| S1 | Enrolamiento | 5 bloques† de estimulación con la contraseña común; se construye la plantilla |
 | S2 | Autenticación | 2 bloques† genuinos + 1 bloque de impostor ingenuo |
 | S3 | Autenticación | 2 bloques† genuinos + 1 bloque de impostor ingenuo |
 

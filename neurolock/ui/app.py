@@ -60,11 +60,13 @@ SOUDE_TEMPLATE = os.environ.get("SOUDE_TEMPLATE", "")
 # Bloques del enrolamiento biométrico desde la app.  Mínimo 3: con 2, la
 # validación cruzada entrena K con un solo bloque y en el simulador no
 # llegó a aceptar ningún bloque retenido (0/2); con 3 aceptó 3/3.
+from neurolock.study import ENROLL_BLOCKS as _PROTOCOL_ENROLL_BLOCKS  # noqa: E402
 try:
-    # Default 4 = the study protocol (docs/ProtocoloSoude.md §4, S1).
-    ENROLL_BLOCKS = max(3, int(os.environ.get("SOUDE_ENROLL_BLOCKS", "4")))
+    # Default = the study protocol (docs/ProtocoloSoude.md §4, S1).
+    ENROLL_BLOCKS = max(3, int(os.environ.get("SOUDE_ENROLL_BLOCKS",
+                                              str(_PROTOCOL_ENROLL_BLOCKS))))
 except ValueError:
-    ENROLL_BLOCKS = 4
+    ENROLL_BLOCKS = _PROTOCOL_ENROLL_BLOCKS
 TEMPLATES_DIR = Path("data/templates")
 
 

@@ -39,6 +39,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from neurolock.study import ENROLL_BLOCKS  # noqa: E402
+
 SCENARIOS = {
     "base": dict(individuality=1.0, drift=1.0, noise=1.4),
     "alike": dict(individuality=0.5, drift=1.0, noise=1.4),
@@ -155,15 +157,15 @@ def main() -> int:
     ap.add_argument("--boot", type=int, default=1000)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--quick", action="store_true", help="first seed only, no sample-size study")
-    ap.add_argument("--enroll", type=int, default=4,
-                    help="valid S1 enrollment blocks (protocol: 4); other values use their "
-                         "own cohorts and skip the sample-size study")
+    ap.add_argument("--enroll", type=int, default=ENROLL_BLOCKS,
+                    help=f"valid S1 enrollment blocks (protocol: {ENROLL_BLOCKS}); each value has "
+                         "its own cohorts; the sample-size study runs only for the protocol value")
     ap.add_argument("--id-far", type=float, default=None,
                     help="FAR target of the identity threshold (default: the operating point); "
                          "reuses the cohorts, separate eval folder and report")
     a = ap.parse_args()
     seeds = a.seeds[:1] if a.quick else a.seeds
-    sizes_study = not a.quick and a.enroll == 4
+    sizes_study = not a.quick and a.enroll == ENROLL_BLOCKS
     data = a.out / ("cohorts" if a.enroll == 4 else f"cohorts_e{a.enroll}")
     ev = a.out / (("eval" if a.id_far is None else f"eval_far{round(100 * a.id_far)}")
                   + ("" if a.enroll == 4 else f"_e{a.enroll}"))

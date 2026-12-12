@@ -123,7 +123,7 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
 | `SOUDE_MARKER_ASSIGNMENT` | `arrival-clock` (default): each stimulus marker gets the sample due at its time, from the packet-arrival clock. `received`: samples received so far, quantized to the 4-sample read block (old behaviour). Recorded in `session.json` (`device.marker_assignment`); `markers.csv` keeps both indices |
 | `SOUDE_BACKGROUND` | encrypted background set for the identity factor (default `data/background.bkg`; build it with `python tools/build_background.py` from the S1 sessions in `logs/`). Without it, new templates use K only |
-| `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min 3, default 4 as in the study protocol) |
+| `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min 3, default 5 as in the study protocol, `neurolock/study.py`) |
 | `SOUDE_B_VETO=1` | the template similarity B can veto access. Default: off — B is a secondary analysis, computed and logged only; the identity factor is ID (K + ID) |
 | `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
 
@@ -218,7 +218,7 @@ python analysis/simulate_cohort.py --participants 20 --out data/sim_cohort
 python analysis/evaluate.py --logs data/sim_cohort --out results/sim_eval
 ```
 
-Simulated participants differ in P300 latency, width, amplitude, topography, an individual N2 and noise, with day-to-day variation, and follow the ethics protocol (S1: 4 valid enrollment blocks; S2/S3: 2 genuine blocks + one naive impostor attending 3 other symbols or none, in random order). 5 % of blocks get a defect (flat channel, noise bursts, shifted markers) to exercise the quality gate. Everything is saved with the real session schema (device `SimulatedParticipant`, ground truth in `truth.json`) and the report is stamped **SIMULATED DATA**: it tests the analysis, it is not a result of the system.
+Simulated participants differ in P300 latency, width, amplitude, topography, an individual N2 and noise, with day-to-day variation, and follow the ethics protocol (S1: 5 valid enrollment blocks; S2/S3: 2 genuine blocks + one naive impostor attending 3 other symbols or none, in random order). 5 % of blocks get a defect (flat channel, noise bursts, shifted markers) to exercise the quality gate. Everything is saved with the real session schema (device `SimulatedParticipant`, ground truth in `truth.json`) and the report is stamped **SIMULATED DATA**: it tests the analysis, it is not a result of the system.
 
 `analysis/run_analysis.py` / `load_sessions.py` are the older amplitude-only analysis, kept for sessions recorded before the schema.
 

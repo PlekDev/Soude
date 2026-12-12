@@ -6,7 +6,7 @@ usuario, descarta los bloques de mala calidad, entrena el clasificador de
 época (K) y la plantilla de identidad (B), y guarda todo cifrado con
 AES-256-GCM (clave en SOUDE_TEMPLATE_KEY).
 
-    python tools/enroll.py --subject P01 --targets 3 11 17 --blocks 3
+    python tools/enroll.py --subject P01 --targets 3 11 17          # bloques del protocolo
     python tools/enroll.py --subject P01 --targets 3 11 17 --mock   # sin casco
 
 Sin pantalla: muestra el ID de cada estímulo en la consola.  Sirve para el
@@ -34,6 +34,7 @@ from neurolock.data_logger import SessionLogger  # noqa: E402
 from neurolock.enrollment import IMAGE_COUNT, run_enrollment_block  # noqa: E402
 from neurolock.identity import background_from_env  # noqa: E402
 from neurolock.session_schema import is_valid_pseudonym  # noqa: E402
+from neurolock.study import ENROLL_BLOCKS as PROTOCOL_ENROLL_BLOCKS  # noqa: E402
 
 
 def run_block(engine: BrainEngine, targets: list[int], verbose: bool,
@@ -49,8 +50,8 @@ def main() -> int:
     ap.add_argument("--subject", required=True, help="pseudónimo del participante (p. ej. P01)")
     ap.add_argument("--targets", type=int, nargs=3, required=True, metavar="ID",
                     help="las 3 imágenes-contraseña (0–19)")
-    ap.add_argument("--blocks", type=int, default=4,
-                    help="bloques de enrolamiento (≥2; el protocolo usa 4)")
+    ap.add_argument("--blocks", type=int, default=PROTOCOL_ENROLL_BLOCKS,
+                    help=f"bloques de enrolamiento (≥2; el protocolo usa {PROTOCOL_ENROLL_BLOCKS})")
     ap.add_argument("--session", type=int, default=1, choices=(1, 2, 3),
                     help="número de sesión del protocolo (el enrolamiento es S1)")
     ap.add_argument("--no-log", action="store_true",

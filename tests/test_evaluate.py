@@ -87,8 +87,9 @@ def test_end_to_end_simulated_cohort(tmp_path):
     assert t1 and all(r["attacker"] == "" for r in t1)
     # the amplitude rule cannot tell an informed impostor from the owner: same blocks
     assert res["roc"]["baseline/T2"]["auc"] == pytest.approx(0.5)
-    # templates only from S1: each used its 4 enrollment blocks (protocol)
-    assert all(t["used"] == 4 for t in res["templates"].values())
+    # templates only from S1: each used the protocol's enrollment blocks
+    from neurolock.study import ENROLL_BLOCKS
+    assert all(t["used"] == ENROLL_BLOCKS for t in res["templates"].values())
     for f in ("report.md", "attempts.csv", "metrics.json", "roc_T2.png"):
         assert (out / f).exists()
     assert "SIMULATED DATA" in (out / "report.md").read_text()

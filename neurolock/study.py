@@ -28,9 +28,11 @@ from typing import Optional, Sequence
 
 from neurolock.session_schema import find_sessions, utc_now
 
-# Protocolo (†: confirmar antes del envío al comité)
+# Protocolo (†: confirmar antes del envío al comité).  ENROLL_BLOCKS is the
+# single source for the app, tools/enroll.py and the simulator.
+ENROLL_BLOCKS = 5
 PROTOCOL: dict[int, dict[str, int]] = {
-    1: {"enrollment": 4},
+    1: {"enrollment": ENROLL_BLOCKS},
     2: {"genuine": 2, "impostor_naive": 1},
     3: {"genuine": 2, "impostor_naive": 1},
 }

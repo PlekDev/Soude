@@ -20,7 +20,7 @@ Preguntas descriptivas, sin prueba de hipótesis: FRR, FAR frente a T1, tasa de 
 | | |
 |---|---|
 | Participantes | mínimo 20, deseable 30† (se reclutan ~25 para cubrir deserción) |
-| S1 | 4 bloques de enrolamiento† |
+| S1 | 5 bloques de enrolamiento† |
 | S2, S3 | 2 bloques genuinos + 1 de impostor ingenuo† en orden aleatorio; separación de 24 h a 14 días† |
 | Bloque | 100 estímulos (3 objetivo × 5 + 17 × 5), SOA 0,575 s† |
 | Contraseña | común a todos los participantes† |
@@ -168,7 +168,7 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 | Ambas | 74/67 → 77/73 % | 46/40 → 47/32 % | 11/15 → 13/16 % | 2/2 → 2/2 |
 | Ambas + ruido 2,0 | 84/81 → 79/73 % | 66/64 → 64/43 % | 9/11 → 11/11 % | 2/2 → 2/2 |
 
-Con poca deriva entre días, 6 bloques bajan el FRR unos 10 puntos (sobre todo por K). Con mucha deriva lo suben unos 9: los bloques extra son del mismo día y el modelo de identidad se ajusta a S1 (su AUC frente a T2 baja). H2 se apoya en 10 de 10 cohortes y el FAR-T2 sube como mucho 3 puntos; S1 dura unos 5 min más. Las cohortes de 4 y 6 bloques comparten personas pero no los sorteos de S2/S3. **Pendiente de decidir:** pasar a 6 en el protocolo antes del envío, o mantener 4 y medir la deriva real entre días con una persona del equipo antes de congelar.
+Con poca deriva entre días, 6 bloques bajan el FRR unos 10 puntos (sobre todo por K). Con mucha deriva lo suben unos 9: los bloques extra son del mismo día y el modelo de identidad se ajusta a S1 (su AUC frente a T2 baja). H2 se apoya en 10 de 10 cohortes y el FAR-T2 sube como mucho 3 puntos; S1 dura unos 5 min más. Las cohortes de 4 y 6 bloques comparten personas pero no los sorteos de S2/S3. **Decisión (2026-12-12): 5 bloques** en el protocolo y en el producto, como punto intermedio entre la mejora con poca deriva y el riesgo de ajustarse a S1 con mucha deriva. 5 bloques no se ha simulado todavía.
 
 ### 9.3. B: ¿veto o informativo? — **decidido: secundario**
 

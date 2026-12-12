@@ -7,7 +7,7 @@ Cada participante simulado tiene su propia respuesta (latencia, ancho y
 amplitud del P300, topografía, un componente N2 propio y nivel de ruido) que
 varía un poco entre sesiones.  Se sigue el protocolo del estudio:
 
-    S1  (día 0)   enrolamiento: 4 bloques válidos (se repite un bloque defectuoso)
+    S1  (día 0)   enrolamiento: 5 bloques válidos (se repite un bloque defectuoso)
     S2  (día 7)   2 bloques genuinos + 1 de impostor ingenuo, en orden aleatorio
     S3  (día 14)  ídem
 
@@ -49,6 +49,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from neurolock.study import ENROLL_BLOCKS  # noqa: E402
 from neurolock.biometrics import EnrollmentBlock, enroll  # noqa: E402
 from neurolock.brain_engine import (  # noqa: E402
     MockUnicorn, RingBuffer, SAMPLE_RATE, StimulusMarker, UnicornDataPacket,
@@ -193,7 +194,7 @@ def simulate_block(rng, person: Person, st: dict, attended: list[int],
 
 
 def run_cohort(n: int, out: Path, seed: int = 0, base_noise: float = 1.4,
-               defect_rate: float = 0.05, n_enroll: int = 4, n_genuine: int = 2,
+               defect_rate: float = 0.05, n_enroll: int = ENROLL_BLOCKS, n_genuine: int = 2,
                start: datetime | None = None, verbose: bool = True,
                continuous: bool = False, individuality: float = 1.0,
                drift: float = 1.0) -> dict:
@@ -286,7 +287,8 @@ def main() -> int:
     ap.add_argument("--drift", type=float, default=1.0,
                     help="day-to-day variation (1 default; 2 = twice, plus topography change)")
     ap.add_argument("--genuine", type=int, default=2, help="genuine blocks per session (protocol: 2)")
-    ap.add_argument("--enroll", type=int, default=4, help="valid S1 blocks (protocol: 4)")
+    ap.add_argument("--enroll", type=int, default=ENROLL_BLOCKS,
+                    help=f"valid S1 blocks (protocol: {ENROLL_BLOCKS})")
     ap.add_argument("--continuous", action="store_true",
                     help="also write continuous.npz / eeg.csv (~3 MB per block)")
     args = ap.parse_args()

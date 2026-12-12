@@ -19,7 +19,7 @@ def add(root, subj, s, kind, when, verdict="OK"):
         "result": {"decision": "NONE" if kind == "enrollment" else "ACCEPT"}}))
 
 
-def enroll(root, subj="P001", t=T0, n=4):
+def enroll(root, subj="P001", t=T0, n=study.ENROLL_BLOCKS):
     for i in range(n):
         add(root, subj, 1, "enrollment", t + timedelta(minutes=2 * i))
 
@@ -32,7 +32,7 @@ def test_plan_is_drawn_once_and_follows_protocol(tmp_path):
         assert len(p.naive_symbols) == 3 and not set(p.naive_symbols) & set(PW)
     again = study.get_plan(tmp_path, "P001", 2)               # loaded, no password needed
     assert again.order == p.order and again.naive_symbols == p.naive_symbols
-    assert study.get_plan(tmp_path, "P001", 1).order == ["enrollment"] * 4
+    assert study.get_plan(tmp_path, "P001", 1).order == ["enrollment"] * study.ENROLL_BLOCKS
 
 
 def test_next_block_follows_plan_and_repeats_failures(tmp_path):

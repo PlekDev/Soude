@@ -9,7 +9,12 @@ luego se puntúan tres sesiones nuevas:
     con otra latencia/topografía               → FAR T2
   • impostor ingenuo (T1): sin P300 en las imágenes-contraseña → FAR T1
 
-    python analysis/decision_simulation.py [repeticiones] [amplitud_uV]
+    python analysis/decision_simulation.py [repeticiones] [amplitud_uV] [escala_ruido ...]
+
+Sin escala de ruido se usa MockUnicorn._NOISE_SCALE (provisional, sin
+calibrar: ver analysis/calibrate_mock_noise.py).  Con varias escalas se
+repite todo con cada una: los resultados dependen mucho del ruido, así que
+conviene leerlos en un rango y no en un solo valor.
 
 Los usuarios están construidos a mano: sirve para comparar reglas de
 decisión, no para estimar las tasas reales (eso requiere participantes).
@@ -41,10 +46,11 @@ USERS = {
 }
 
 
-def block(user, amp, seed):
+def block(user, amp, seed, noise_scale=None):
     """100 stimuli (15 targets) on continuous mock noise, processed like the pipeline."""
     rng = np.random.default_rng(seed)
-    m = MockUnicorn(p300_amplitude_uv=0.0)
+    m = MockUnicorn(p300_amplitude_uv=0.0,
+                    noise_scale=MockUnicorn._NOISE_SCALE if noise_scale is None else noise_scale)
     m._rng, m._t0 = np.random.default_rng(seed + 10_000), -1e9
     order = [True] * 15 + [False] * 85
     rng.shuffle(order)
@@ -81,11 +87,18 @@ def baseline_accepts(blk) -> bool:
 def main():
     reps = int(sys.argv[1]) if len(sys.argv) > 1 else 20
     amp = float(sys.argv[2]) if len(sys.argv) > 2 else 8.0
+    scales = [float(x) for x in sys.argv[3:]] or [MockUnicorn._NOISE_SCALE]
+    for noise in scales:
+        simulate(reps, amp, noise)
+        print()
+
+
+def simulate(reps, amp, noise):
     counts = {k: {"base": 0, "K": 0, "B": 0, "K+B": 0} for k in ("genuine", "T2 informed", "T1 naive")}
     b_scores = {k: [] for k in counts}
     thresholds, seed, failed = [], 1, 0
     for _ in range(reps):
-        enrol = [block(USERS["A"], amp, seed + i) for i in range(3)]
+        enrol = [block(USERS["A"], amp, seed + i, noise) for i in range(3)]
         seed += 3
         try:
             tpl = enroll(enrol, "SIM", TARGETS).template
@@ -93,9 +106,9 @@ def main():
             failed += 1
             continue
         thresholds.append(tpl.b_threshold)
-        sessions = {"genuine": block(USERS["A"], amp, seed),
-                    "T2 informed": block(USERS["B"], amp, seed + 1),
-                    "T1 naive": block(None, amp, seed + 2)}
+        sessions = {"genuine": block(USERS["A"], amp, seed, noise),
+                    "T2 informed": block(USERS["B"], amp, seed + 1, noise),
+                    "T1 naive": block(None, amp, seed + 2, noise)}
         seed += 3
         for kind, blk in sessions.items():
             k_ok = run_sprt((tpl.classifier.llr(e), t) for e, t in blk.epochs).state == ACCEPT
@@ -107,7 +120,7 @@ def main():
             counts[kind]["B"] += b_ok
             counts[kind]["K+B"] += k_ok and b_ok
     n = reps - failed
-    print(f"P300 {amp} µV, {n} enrollments (3 blocks each){f', {failed} failed' if failed else ''}")
+    print(f"noise_scale {noise}, P300 {amp} µV, {n} enrollments (3 blocks each){f', {failed} failed' if failed else ''}")
     print(f"B threshold: median {np.median(thresholds):.2f}  range {min(thresholds):.2f}–{max(thresholds):.2f}")
     print(f"{'session':<14}{'baseline':>10}{'K':>7}{'B':>7}{'K+B':>7}{'B mean':>9}   (acceptance rates)")
     for kind, c in counts.items():

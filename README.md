@@ -43,6 +43,8 @@ Soude/
 │   ├── train_model.py         # entrenamiento con validación honesta
 │   └── test_model.py          # inferencia en vivo (espejo del entrenamiento)
 ├── analysis/                  # FAR/FRR/EER/ROC de sesiones grabadas + experimentos
+│   ├── decision_simulation.py # baseline vs K vs B vs K+B en simulación (rango de ruido)
+│   └── calibrate_mock_noise.py# escala de ruido del simulador desde EEG real (sin etiquetas)
 ├── tools/                     # utilerías standalone
 │   ├── enroll.py              # enrolamiento biométrico por consola
 │   ├── debug_viewer.py        # inspector post-mortem de sesiones grabadas

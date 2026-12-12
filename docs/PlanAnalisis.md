@@ -168,7 +168,17 @@ Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`)
 | Ambas | 74/67 → 77/73 % | 46/40 → 47/32 % | 11/15 → 13/16 % | 2/2 → 2/2 |
 | Ambas + ruido 2,0 | 84/81 → 79/73 % | 66/64 → 64/43 % | 9/11 → 11/11 % | 2/2 → 2/2 |
 
-Con poca deriva entre días, 6 bloques bajan el FRR unos 10 puntos (sobre todo por K). Con mucha deriva lo suben unos 9: los bloques extra son del mismo día y el modelo de identidad se ajusta a S1 (su AUC frente a T2 baja). H2 se apoya en 10 de 10 cohortes y el FAR-T2 sube como mucho 3 puntos; S1 dura unos 5 min más. Las cohortes de 4 y 6 bloques comparten personas pero no los sorteos de S2/S3. **Decisión (2026-12-12): 5 bloques** en el protocolo y en el producto, como punto intermedio entre la mejora con poca deriva y el riesgo de ajustarse a S1 con mucha deriva. 5 bloques no se ha simulado todavía.
+Con poca deriva entre días, 6 bloques bajan el FRR unos 10 puntos (sobre todo por K). Con mucha deriva lo suben unos 9: los bloques extra son del mismo día y el modelo de identidad se ajusta a S1 (su AUC frente a T2 baja). H2 se apoya en 10 de 10 cohortes y el FAR-T2 sube como mucho 3 puntos; S1 dura unos 5 min más. Las cohortes de 4 y 6 bloques comparten personas pero no los sorteos de S2/S3. **Decisión (2026-12-12): 5 bloques** en el protocolo y en el producto, como punto intermedio entre la mejora con poca deriva y el riesgo de ajustarse a S1 con mucha deriva. Simulado después (`analysis/scenarios.py --enroll 5`), FRR de K + ID, promedio de las semillas 0 y 1:
+
+| Escenario | 4 bloques | 5 bloques | 6 bloques |
+|---|---|---|---|
+| Base | 32 % | 20 % | 22 % |
+| Personas más parecidas | 52 % | 49 % | 45 % |
+| Más deriva entre días | 47 % | 46 % | 57 % |
+| Ambas | 71 % | 57 % | 75 % |
+| Ambas + ruido 2,0 | 83 % | 73 % | 76 % |
+
+Con 5 bloques: FAR-T2 10–18 % y FAR-T1 0 % (como con 4 y 6), H2 apoyada en 10 de 10 cohortes, H1 p ≤ 1·10⁻⁴. Cada corrida sortea distinto S2/S3 y las diferencias de 5–10 puntos entre corridas pueden ser azar; lo sólido es que 5 es igual o mejor que 4 en todos los escenarios y no muestra la penalización de 6 con mucha deriva. Tamaño de muestra con 5 bloques (escenario "ambas", cohorte de 40): ancho del IC de H2 de 18–24 puntos con 20 participantes, 15–17 con 30 y 14 con 40; H2 apoyada en todos los subconjuntos.
 
 ### 9.3. B: ¿veto o informativo? — **decidido: secundario**
 

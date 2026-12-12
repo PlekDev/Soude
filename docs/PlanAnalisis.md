@@ -123,16 +123,26 @@ Comandos: `analysis/identity_experiment.py` y `analysis/evaluate.py` sobre `simu
 
 ### 9.2. Punto de operación de ID
 
-Hay que elegir con qué criterio se fija el umbral en S1:
-- igual error (actual);
-- FAR objetivo en S1 (p. ej. 5 %);
-- FRR objetivo.
+Probado en las dos cohortes simuladas (semillas 0 / 1; `identity_experiment.py`):
 
-Esto fija el compromiso FRR / FAR-T2 y debe decidirse sin mirar S2/S3.
+| Criterio del umbral (solo S1) | FRR | FAR-T1 | FAR-T2 |
+|---|---|---|---|
+| Igual error por participante (actual) | 51 / 39 % | 0 % | 8,5 / 12 % |
+| Normalizado, FAR objetivo 5 % | 55 / 54 % | 0 % | 4,8 / 5,1 % |
+| Normalizado, FAR objetivo 10 % | 47 / 43 % | 0 % | 8,0 / 7,7 % |
+| Normalizado, FAR objetivo 20 % | 29 / 32 % | 0 % | 13,8 / 13,3 % |
+| Regla de amplitud (baseline, referencia) | 52 % | 3 % | 48 % |
 
-### 9.3. B: ¿veto o informativo?
+**Normalizado:** el puntaje ID de cada participante se expresa como z respecto a los puntajes de los impostores de su S1 (otros participantes puntuados con un modelo que no los vio). Un único umbral global en esa escala se fija como el cuantil (1 − FAR objetivo) de todos esos z de S1.
 
-Hoy B es informativo (`SOUDE_B_VETO`). Si el principal es K + ID, B queda solo como análisis secundario.
+- Con la normalización, el FAR-T2 observado en S2/S3 sigue al objetivo fijado en S1 (algo por debajo) y es el mismo en ambas semillas. Con el igual error por participante varía entre 8,5 y 12 % y el FRR entre 39 y 51 %.
+- El objetivo elige el compromiso. Con el 20 %, K + ID tiene menor FRR **y** menor FAR-T2 que la regla de amplitud, y el FAR-T2 baja a una cuarta parte del de K.
+
+**Propuesta:** umbral normalizado con FAR objetivo del **20 %** como punto de operación principal; se reportan también 5 y 10 % y la curva DET completa. Falta decidir y, si se aprueba, llevarlo al producto y a `evaluate.py` (hoy usan el igual error).
+
+### 9.3. B: ¿veto o informativo? — **decidido: secundario**
+
+**Decisión (2026-12-12):** B no forma parte del sistema principal ni veta en el producto (`SOUDE_B_VETO` queda como opción explícita, desactivada por defecto). Se sigue calculando y registrando; en el análisis, K + B se reporta como sistema secundario y el AUC del puntaje B como comparación. Motivo: en simulación mejora poco a K (FAR-T2 25 / 23 % contra 33 / 26 %) y su función, verificar que la respuesta es de la persona, la cumple mejor ID (AUC frente a T2 0,90 contra 0,80–0,84).
 
 ### 9.4. Tamaño de muestra
 

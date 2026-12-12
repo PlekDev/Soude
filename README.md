@@ -123,7 +123,7 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
 | `SOUDE_BACKGROUND` | encrypted background set for the identity factor (default `data/background.bkg`; build it with `python tools/build_background.py` from the S1 sessions in `logs/`). Without it, new templates use K only |
 | `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min 3, default 4 as in the study protocol) |
-| `SOUDE_B_VETO=1` | the identity score B can veto access (default: advisory only, logged) |
+| `SOUDE_B_VETO=1` | the template similarity B can veto access. Default: off — B is a secondary analysis, computed and logged only; the identity factor is ID (K + ID) |
 | `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
 
 ---

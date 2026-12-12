@@ -56,7 +56,10 @@ from neurolock.session_schema import enrollment_block  # noqa: E402
 
 logger = logging.getLogger("identity")
 CLIP = SPRTConfig().llr_clip
-VARIANTS = {"K": "k_accept", "K-thr": "kthr_accept", "K+ID": "kid_accept", "K-bg": "kbg_accept"}
+Z_FARS = (0.05, 0.10, 0.20)        # FAR objetivo en S1 del umbral global normalizado
+VARIANTS = {"K": "k_accept", "K-thr": "kthr_accept", "K+ID": "kid_accept",
+            **{f"K+IDz@{int(f * 100)}": f"kidz{int(f * 100)}_accept" for f in Z_FARS},
+            "K-bg": "kbg_accept"}
 
 
 # ── Datos: características por época, una vez ────────────────────────────────
@@ -96,6 +99,7 @@ class Models:
     def __init__(self, s1: dict[str, list[Block]]):
         self.s1 = s1
         self._cache: dict = {}
+        self.identity: dict = {}
 
     def _bg(self, exclude: frozenset) -> np.ndarray:
         return np.vstack([b.X[b.t] for s, bl in self.s1.items() if s not in exclude for b in bl])
@@ -110,6 +114,17 @@ class Models:
             return _fit(pos, bg)
         return _fit(pos, np.vstack([own_nt, bg]))                       # "bg"
 
+    def z_cut(self, far: float) -> float:
+        """Umbral global en la escala normalizada: cuantil (1 - far) de los
+        puntajes z de impostores de S1, juntando a todos los participantes
+        (modelos sin exclusión; solo datos de S1)."""
+        z = np.concatenate([self.identity_for(s).meta["imp_z"] for s in self.s1])
+        return float(np.quantile(z, 1 - far))
+
+    def identity_for(self, subj: str, exclude=frozenset()):
+        self.get("ID", subj, exclude)
+        return self.identity[("ID", subj, frozenset(exclude))]
+
     def get(self, kind: str, subj: str, exclude=frozenset()) -> tuple:
         """(modelo con todos los bloques S1 de subj, umbral S1).  ``exclude``:
         participantes fuera del fondo y del conjunto de impostores."""
@@ -123,6 +138,7 @@ class Models:
             # MIN_BACKGROUND_SUBJECTS, and analysis/evaluate.py keeps that rule)
             m = fit_identity([(b.X, b.t) for b in self.s1[subj]], bg, subj, exclude,
                              min_subjects=1)
+            self.identity[key] = m
             self._cache[key] = ((m.classifier.weights, m.classifier.bias), m.threshold)
             return self._cache[key]
         ex = frozenset(exclude) | {subj}
@@ -152,6 +168,7 @@ def run(root: Path, out: Path, n_boot: int = 2000, seed: int = 0) -> dict:
         if len(good) >= 2:
             s1[subj] = [Block(b.epochs) for b in good]
     models = Models(s1)
+    z_cuts = {f: models.z_cut(f) for f in Z_FARS}
     sprt = SPRTConfig()
     rows = []
     for b in blocks:
@@ -178,6 +195,9 @@ def run(root: Path, out: Path, n_boot: int = 2000, seed: int = 0) -> dict:
             mid, thr_id = models.get("ID", owner, exclude)
             row["id_score"] = _score(mid, blk)
             row["kid_accept"] = row["k_accept"] and row["id_score"] >= thr_id
+            row["id_z"] = models.identity_for(owner, exclude).z(row["id_score"])
+            for f, cut in z_cuts.items():
+                row[f"kidz{int(f * 100)}_accept"] = row["k_accept"] and row["id_z"] >= cut
             mbg, thr_bg = models.get("bg", owner, exclude)
             row["kbg_score"] = _score(mbg, blk)
             row["kbg_accept"] = row["kbg_score"] >= thr_bg

@@ -128,6 +128,10 @@ class IdentityModel:
         """Puntaje de un intento: épocas contraseña (``is_target``)."""
         return clipped_sum(self.classifier.llr_features(X[is_target]))
 
+    def z(self, score: float) -> float:
+        """Score normalized by the S1 impostor distribution of this model."""
+        return (score - self.meta["imp_mu"]) / self.meta["imp_sd"]
+
     def score_epochs(self, epochs: Sequence[tuple[np.ndarray, bool]]) -> float:
         X, t = block_features(epochs)
         return self.score(X, t)
@@ -176,11 +180,16 @@ def fit_identity(own_blocks: Sequence[tuple[np.ndarray, np.ndarray]], background
         m = _train(own_t, background.targets(ex | {other}))
         impostor += [clipped_sum(m.llr_features(b)) for b in background.blocks[other]]
     thr = eer_threshold(genuine, impostor)
+    mu, sd = float(np.mean(impostor)), float(np.std(impostor)) or 1.0
     logger.info("Identity model %s: %d background participants, threshold %.2f",
                 subject, len(others), thr)
     return IdentityModel(model, thr, {"n_background_subjects": len(others),
                                       "cv_genuine": genuine,
                                       "n_impostor_blocks": len(impostor),
+                                      # score normalization: impostor-score
+                                      # statistics of S1 (z = (s - mu) / sd)
+                                      "imp_mu": mu, "imp_sd": sd,
+                                      "imp_z": [(x - mu) / sd for x in impostor],
                                       "criterion": "S1 equal error rate"})
 
 

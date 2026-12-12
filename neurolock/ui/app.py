@@ -70,17 +70,22 @@ TEMPLATES_DIR = Path("data/templates")
 
 def _load_template_from_env():
     """Carga la plantilla de SOUDE_TEMPLATE con la clave de SOUDE_TEMPLATE_KEY.
-    Cualquier fallo deja la app en modo baseline (y lo registra)."""
+
+    Devuelve (template, error).  Si SOUDE_TEMPLATE está configurada y la carga
+    falla, NO se cae a la regla baseline: la autenticación queda bloqueada
+    (error != None).  Caer en silencio a una regla más débil sería una rebaja
+    de seguridad.
+    """
     if not SOUDE_TEMPLATE:
-        return None
+        return None, None
     try:
         from neurolock.biometrics import key_from_env, load_template
         template = load_template(SOUDE_TEMPLATE, key_from_env())
         logger.info("Biometric template loaded for subject %s", template.subject_id)
-        return template
+        return template, None
     except Exception as exc:
-        logger.error("Could not load biometric template (%s) — using baseline rule.", exc)
-        return None
+        logger.error("Could not load biometric template: %s — authentication blocked.", exc)
+        return None, str(exc)
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  STIMULUS CONFIGURATION  — edit this block to change images or password
@@ -291,9 +296,8 @@ class ParadigmWorker(QObject):
         self._engine       = engine
         self._password_ids = password_ids
         if template is not None and set(template.target_ids) != set(password_ids):
-            logger.warning("Password images differ from the enrolled template — "
-                           "falling back to the baseline rule.")
-            template = None
+            # MainWindow prevents this; never fall back to a weaker rule here.
+            raise ValueError("Password images differ from the enrolled template")
         self._pipeline     = AuthenticationPipeline(engine, template=template)
         self._pipeline.set_targets(password_ids)
 
@@ -1248,6 +1252,12 @@ class HomeScreen(QWidget):
         )
         layout.addWidget(self._pw_lbl)
 
+        # ── Decision mode (biometric template or baseline rule) ──────────────
+        self._tpl_lbl = QLabel("", self)
+        self._tpl_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._tpl_lbl.setWordWrap(True)
+        layout.addWidget(self._tpl_lbl)
+
         layout.addSpacing(8)
 
         self._btn_auth = GlowButton("BEGIN NEURAL SCAN", Colors.ACCENT)
@@ -1288,6 +1298,19 @@ class HomeScreen(QWidget):
         else:
             self._status_lbl.setText(f"DEVICE: {label.upper() or 'CONNECTING…'}")
             self._btn_auth.setEnabled(False)
+
+    def set_template_status(self, subject: Optional[str], error: Optional[str] = None):
+        if error:
+            text, color = f"TEMPLATE ERROR — AUTHENTICATION BLOCKED: {error[:80]}", Colors.DANGER
+        elif subject:
+            text, color = f"BIOMETRIC TEMPLATE: {subject}  (knowledge + identity)", Colors.SUCCESS
+        else:
+            text, color = "NO BIOMETRIC TEMPLATE — amplitude rule only (enroll to enable)", Colors.ACCENT2
+        self._tpl_lbl.setText(text)
+        self._tpl_lbl.setStyleSheet(
+            f"color: {color}; font-size: 11px; letter-spacing: 2px; "
+            f"font-family: 'Share Tech Mono', monospace;"
+        )
 
     def set_password_preview(self, password_ids: list[int]):
         parts = []
@@ -1426,7 +1449,7 @@ class MainWindow(QMainWindow):
             logger.info("No UNICORN_SERIAL set — using MockUnicorn.")
             self._engine = BrainEngine(device=MockUnicorn())
 
-        self._template = _load_template_from_env()
+        self._template, self._template_error = _load_template_from_env()
         self._password_ids = (list(self._template.target_ids) if self._template
                               else list(DEFAULT_PASSWORD_IDS))
 
@@ -1466,6 +1489,8 @@ class MainWindow(QMainWindow):
         self._vault_screen.sig_lock.connect(self._go_home)
         self._enrollment_screen.sig_confirmed.connect(self._on_enrollment_done)
         self._enrollment_screen.sig_biometric.connect(self._start_biometric_enrollment)
+        self._home_screen.set_password_preview(self._password_ids)
+        self._refresh_template_status()
         self._signal_monitor_screen.sig_back.connect(self._go_home)
 
         self._impedance_checker = ImpedanceChecker()
@@ -1513,10 +1538,29 @@ class MainWindow(QMainWindow):
         self._enrollment_screen.reset()
         self._stack.setCurrentIndex(4)
 
+    def _refresh_template_status(self):
+        self._home_screen.set_template_status(
+            self._template.subject_id if self._template else None,
+            self._template_error,
+        )
+
     def _on_enrollment_done(self, selected_ids: list):
         if self._template is not None and set(selected_ids) != set(self._template.target_ids):
-            logger.info("New password images — the loaded biometric template no longer applies.")
-            self._template = None
+            # The template is bound to its images.  Changing them without
+            # re-enrolling would silently drop to the weaker amplitude rule.
+            reply = QMessageBox.question(
+                self, "Biometric template active",
+                f"The biometric template of {self._template.subject_id} was enrolled "
+                f"with other images.\n\nChanging the password requires a new "
+                f"biometric enrollment. Enroll now with the new images?\n\n"
+                f"(No = keep the current password and template.)",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                self._start_biometric_enrollment(list(selected_ids))
+            else:
+                self._stack.setCurrentIndex(0)
+            return
         self._password_ids = selected_ids
         self._home_screen.set_password_preview(selected_ids)
         logger.info("Password enrolled: image IDs %s", selected_ids)
@@ -1643,8 +1687,10 @@ class MainWindow(QMainWindow):
 
         # Active for this run; SOUDE_TEMPLATE makes it persist across restarts.
         self._template = report.template
+        self._template_error = None
         self._password_ids = list(st["ids"])
         self._home_screen.set_password_preview(self._password_ids)
+        self._refresh_template_status()
 
         warnings = []
         if report.template.b_threshold <= 0.0:
@@ -1684,6 +1730,17 @@ class MainWindow(QMainWindow):
 
     @pyqtSlot()
     def _start_authentication(self):
+        if self._template_error:
+            QMessageBox.critical(
+                self, "Authentication blocked",
+                f"SOUDE_TEMPLATE is set but the template could not be loaded:\n"
+                f"{self._template_error}\n\nFix the key/file or remove SOUDE_TEMPLATE.",
+            )
+            return
+        if self._template is not None and set(self._password_ids) != set(self._template.target_ids):
+            QMessageBox.critical(self, "Authentication blocked",
+                                 "Password images do not match the biometric template.")
+            return
         try:
             self._engine.check_health()
         except RuntimeError as exc:

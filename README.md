@@ -29,17 +29,22 @@ Soude/
 ├── neurolock/                 # paquete núcleo
 │   ├── brain_engine.py        # RealUnicorn / MockUnicorn / LSLUnicorn + RingBuffer
 │   ├── filters.py             # filtros SOS (P300 1–10 Hz, mu/beta 8–30 Hz, notch 60 Hz)
-│   ├── signal_processing.py   # épocas, promediado, decisión de autenticación
+│   ├── signal_processing.py   # épocas, promediado, AuthenticationPipeline
+│   ├── decision.py            # clasificador de época (LDA) + SPRT  → score K
+│   ├── biometrics.py          # enrolamiento, plantilla cifrada, comparador → score B
+│   ├── enrollment.py          # un bloque de enrolamiento (app y CLI)
+│   ├── monitor_core.py        # fuentes local/LSL, calidad, espectro, ERP en vivo
 │   ├── stimulus_runner.py     # paradigma oddball con timing sub-ms
 │   ├── data_logger.py         # sesiones a logs/<timestamp>/
 │   ├── signal_quality.py      # heurístico de impedancia por varianza
-│   └── ui/                    # app PyQt6 (app.py) + visor ERP (erp_viewer.py)
+│   └── ui/                    # app PyQt6 (app.py), Signal Monitor (monitor.py), visor ERP
 ├── ml/                        # Fase 2: clasificador Rest/Passthought (SVM)
 │   ├── create_database.py     # recolección → data/dataset_phase2.csv
 │   ├── train_model.py         # entrenamiento con validación honesta
 │   └── test_model.py          # inferencia en vivo (espejo del entrenamiento)
+├── analysis/                  # FAR/FRR/EER/ROC de sesiones grabadas + experimentos
 ├── tools/                     # utilerías standalone
-│   ├── eeg_visualizer.py      # osciloscopio EEG en vivo
+│   ├── enroll.py              # enrolamiento biométrico por consola
 │   ├── debug_viewer.py        # inspector post-mortem de sesiones grabadas
 │   ├── lsl_sender.py          # emisor LSL (modo dos máquinas)
 │   └── lsl_monitor.py         # monitor de consola (--source mock|lsl|real)

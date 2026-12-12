@@ -53,7 +53,7 @@ La mala calidad de señal, fatiga o mala colocación se trata como **calidad** (
 | Estímulos | 20 símbolos con el mismo fondo y fuente; 3 objetivos × 5 + 17 × 5 = 100 estímulos; SOA 0.5 s + 75 ms en blanco (≈ 57.5 s) |
 | Identidad | No existe `subject_id`. El tipo de sesión sale de `SOUDE_SESSION_TYPE` y `labels.csv` manual |
 | Enrolamiento y Vault | Demostración (3 imágenes; contraseñas fijas en el código) |
-| `ml/` | SVM Rest/Passthought: paradigma distinto, fuera del alcance |
+| `ml/` | SVM Rest/Passthought: paradigma distinto, fuera del alcance. **Eliminado** (recuperable del historial: `git checkout d606f8f -- ml/`) |
 | `logs/` | **Se descartan** para el artículo (5 sujetos con 5 genuinas y 5 de impostor cada uno). Se archivan cifrados fuera del repo solo para depuración y estimar tamaños de efecto |
 
 **Contrato de datos que se conserva:** ventana de 0.8 s a 250 Hz = **200 muestras × 8 canales**, línea base de 100 ms, ventana P300 de 250–500 ms, `StimulusMarker{image_id, buffer_index, timestamp, is_target}` y `AuthResult{delta_uv, pre_sigma_uv, snr_db, n_target, n_nontarget}`.

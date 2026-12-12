@@ -38,10 +38,6 @@ Soude/
 │   ├── data_logger.py         # sesiones a logs/<timestamp>/
 │   ├── signal_quality.py      # heurístico de impedancia por varianza
 │   └── ui/                    # app PyQt6 (app.py), Signal Monitor (monitor.py), visor ERP
-├── ml/                        # Fase 2: clasificador Rest/Passthought (SVM)
-│   ├── create_database.py     # recolección → data/dataset_phase2.csv
-│   ├── train_model.py         # entrenamiento con validación honesta
-│   └── test_model.py          # inferencia en vivo (espejo del entrenamiento)
 ├── analysis/                  # evaluación del estudio + experimentos
 │   ├── evaluate.py            # S1 → S2/S3: FRR, FAR T1/T2, FTA, bootstrap por participante
 │   ├── simulate_cohort.py     # cohorte simulada con el protocolo completo (ensayo sin casco)
@@ -136,18 +132,6 @@ Runs without hardware in ~40 s: ring buffer, filters (including real 60 Hz atten
 
 ---
 
-## Fase 2 — Rest/Passthought classifier (ML)
-
-```bash
-python ml/create_database.py        # graba ventanas etiquetadas (casco real)
-python ml/train_model.py            # accuracy honesta: split 70/30 + CV 5-fold
-python ml/test_model.py             # inferencia en vivo, espejo exacto del entrenamiento
-```
-
-All three accept `--mock` to exercise the flow without hardware (mock data trains at chance level, by design). Datasets and the pickled `{model, scaler}` live in `data/` (git-ignored).
-
----
-
 ## Session logs
 
 Each block — authentication **and** enrollment — is saved per participant and session (schema: `neurolock/session_schema.py`):
@@ -232,7 +216,7 @@ Simulated participants differ in P300 latency, width, amplitude, topography, an 
          Oz (ch 6)  ←─ P300
 ```
 
-Fase 2 (motor imagery) uses **C3/C4**; P300 detection uses **Cz/Pz/Oz**.
+P300 detection uses **Cz/Pz/Oz**; the classifiers (K, identity) use all 8 channels.
 
 | Error | Meaning | Fix |
 |---|---|---|

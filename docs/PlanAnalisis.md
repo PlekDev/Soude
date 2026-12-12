@@ -188,7 +188,7 @@ Con 5 bloques: FAR-T2 10–18 % y FAR-T1 0 % (como con 4 y 6), H2 apoyada en 10 
 
 Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (con el umbral normalizado del 20 %: +34,2 [19,8–47,5] y +21,8 [8,3–34,3] puntos). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
 
-**Escenarios pesimistas** (`analysis/scenarios.py`; 20 participantes, semillas 0 / 1, K + ID con el umbral normalizado del 20 %):
+**Escenarios pesimistas** (`analysis/scenarios.py`; 20 participantes, semillas 0 / 1, K + ID con el umbral normalizado del 20 %; simulados con 4 bloques de enrolamiento, los resultados con 5 están en §9.2):
 
 | Escenario | FRR | FAR-T1 | FAR-T2 | H2 (IC excluye 0) | H1 p |
 |---|---|---|---|---|---|
@@ -200,7 +200,7 @@ Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 
 
 - H1 se sostiene en todos los escenarios y H2 en 9 de 10 cohortes. El FAR-T2 queda en 9–16 % gracias al umbral normalizado.
 - El costo de los supuestos peores recae en el FRR: con personas más parecidas y más deriva, el sistema rechaza a 7–8 de cada 10 genuinos. H2 puede apoyarse aunque el sistema sea poco usable, así que el artículo reporta FRR y FAR-T2 juntos.
-- Tamaño de muestra (escenario "ambas", cohorte de 40, subconjuntos aleatorios): el ancho del IC de H2 pasa de 23–30 puntos con 20 participantes a 21–23 con 30 y 19 con 40; H2 se apoyó en todos los subconjuntos. **Propuesta:** se mantiene 20 como mínimo y 30 como meta; 40 aporta poca precisión adicional para H2.
+- Tamaño de muestra (escenario "ambas", cohorte de 40, subconjuntos aleatorios): el ancho del IC de H2 pasa de 23–30 puntos con 20 participantes a 21–23 con 30 y 19 con 40; H2 se apoyó en todos los subconjuntos. Con 5 bloques: 18–24 puntos con 20, 15–17 con 30 y 14 con 40, también con H2 apoyada en todos. **Propuesta:** se mantiene 20 como mínimo y 30 como meta; 40 aporta poca precisión adicional para H2.
 
 ### 9.5. Tolerancias de la compuerta
 

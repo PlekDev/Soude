@@ -1,0 +1,161 @@
+# Plan de análisis — estudio Soude (EMBC)
+
+**Estado: BORRADOR — no congelado.** Se congela cuando el equipo resuelva las decisiones de la §9, antes de recolectar a la primera persona. Al congelarlo se anotan la fecha, el commit del software y quién lo aprueba (§11). Cualquier cambio posterior es una **desviación** y se registra en la §10 con su fecha y su motivo.
+
+Documentos relacionados: `ProtocoloSoude.md` (protocolo de ética: manda en todo lo marcado con †), `RefactorSoude_EMBC.md` (plan del artículo).
+
+---
+
+## 1. Preguntas e hipótesis
+
+Del protocolo (§3):
+
+- **H1.** Las sesiones genuinas producen una diferencia P300 objetivo − no objetivo mayor que las de impostor ingenuo.
+- **H2.** La plantilla individual reduce la aceptación de impostores informados (T2) frente a una regla de amplitud sin plantilla.
+
+Preguntas descriptivas, sin prueba de hipótesis: FRR, FAR frente a T1, tasa de fallo de adquisición (FTA), tasa de fallo de enrolamiento (FTE) y tiempo de decisión.
+
+## 2. Datos
+
+| | |
+|---|---|
+| Participantes | mínimo 20, deseable 30† (se reclutan ~25 para cubrir deserción) |
+| S1 | 4 bloques de enrolamiento† |
+| S2, S3 | 2 bloques genuinos + 1 de impostor ingenuo† en orden aleatorio; separación de 24 h a 14 días† |
+| Bloque | 100 estímulos (3 objetivo × 5 + 17 × 5), SOA 0,575 s† |
+| Contraseña | común a todos los participantes† |
+| Impostor ingenuo | atiende 3 símbolos distintos a la contraseña o ninguno; se registra quién lo hace (`impostor_id`) |
+| Formato | esquema de sesión v2 (`neurolock/session_schema.py`): `session.json`, `markers.csv`, `epochs.npz`, `continuous.npz` |
+
+### 2.1. Exclusiones (fijadas ahora)
+
+- Las sesiones CNIB del 7 al 10 de septiembre de 2026, con etiquetas genuine/impostor incorrectas: no se usan para nada (calibración, umbrales ni tamaño de efecto).
+- Las sesiones anteriores al esquema (sin `session.json`) y los datos simulados (`device = SimulatedParticipant`).
+- Los participantes que no completan S1 cuentan como FTE. Si completan S1 pero no S2 o S3, se analiza lo que haya y se reporta cuántos faltan.
+- Los bloques que no pasan la compuerta de calidad **no se excluyen en silencio**: cuentan para la FTA y no reciben decisión.
+- No se excluye ningún bloque por su resultado ni por inspección visual.
+
+## 3. Procesamiento (fijo)
+
+Lo que ya hace el software en el commit congelado. Cada `session.json` guarda estos parámetros y el reanálisis se niega a correr si no coinciden.
+
+- **Épocas:** 0,8 s después del estímulo, línea base de 100 ms, notch de 60 Hz y pasa-banda de 1–10 Hz; se rechazan las de más de 100 µV pico a pico.
+- **Compuerta de calidad** (`neurolock/quality.py`):
+  - `ABORT` si hay un canal plano o con σ > 50 µV, desincronía marcador–muestra > 20 ms, tasa de muestreo desviada > 1 % o estímulos faltantes;
+  - `RETRY` si se rechaza > 50 % de las épocas o hay < 5 épocas válidas por clase.
+  - La tolerancia de 20 ms y el 1 % se confirman con la medición de sincronía (§5.4 del plan) **antes de congelar**.
+- **K:** LDA con shrinkage sobre medias de 50 ms por canal (128 características), épocas objetivo vs. no objetivo de S1.
+- **SPRT:** α = 0,01, β = 0,05, recorte de 1 nat por época. Si la evidencia se agota sin cruzar un umbral, la decisión es `REJECT`.
+
+## 4. Sistemas comparados (ablación)
+
+| Sistema | Rol |
+|---|---|
+| Baseline: regla de amplitud (ΔP300 ≥ 1,5 µV y ≥ 1,5 × σ previo) | referencia de H2 |
+| K: clasificador + SPRT | factor de conocimiento |
+| **Sistema principal: por decidir (§9.1)** | prueba de H2 |
+| Los demás de §9.1 | análisis secundario, rotulado así |
+
+## 5. Umbrales sin fuga de información
+
+- Todo umbral se fija **solo con S1**. Los genuinos salen de los bloques propios retenidos (validación cruzada dejando un bloque fuera); los impostores, de los bloques S1 de otros participantes, que con la contraseña común son intentos T2. Cada bloque se puntúa con un modelo que no lo vio.
+- En cada intento T2 o T1 con `impostor_id`, el atacante se excluye del modelo de fondo y del conjunto de impostores del umbral.
+- S2 y S3 solo se evalúan. Ningún umbral se ajusta después de verlos.
+
+## 6. Intentos y métricas
+
+- **Genuino:** bloque genuino de S2/S3 contra la plantilla de su dueño.
+- **T1:** bloque de impostor ingenuo contra la plantilla reclamada.
+- **T2:** bloque genuino del participante j contra la plantilla de i ≠ j.
+
+| Métrica | Definición |
+|---|---|
+| FRR | rechazos genuinos / genuinos que pasaron la compuerta |
+| FAR-T1, FAR-T2 | aceptaciones / intentos que pasaron la compuerta |
+| FTA | bloques genuinos y T1 con `RETRY` o `ABORT` / todos esos bloques |
+| FTE | participantes sin plantilla válida tras S1 |
+| Tiempo de decisión | estímulos hasta que el SPRT decide × 0,575 s (parada temprana evaluada offline) |
+| AUC, EER | barrido de umbral; **cota optimista**, solo descriptiva |
+
+**Incertidumbre:** IC 95 % percentil por bootstrap que remuestrea **participantes** (2000 réplicas, semilla 0). Un intento T2 pesa c_i · c_j, igual que un T1 con impostor registrado.
+
+## 7. Pruebas de hipótesis
+
+- **H1:** un valor por participante y condición (ΔP300 medio de sus bloques genuinos y de sus bloques T1), con Wilcoxon de rangos con signo pareado, unilateral (genuino > T1), α = 0,05. Se reportan la mediana de la diferencia en µV, n y p.
+- **H2:** se apoya si el IC 95 % bootstrap de FAR-T2(baseline) − FAR-T2(sistema principal) excluye 0. Se reporta junto con el cambio de FRR: reducir FAR-T2 a costa de FRR es un compromiso que se presenta, no se oculta.
+- Hay una sola prueba confirmatoria por hipótesis. Todo lo demás es exploratorio y se rotula así.
+
+## 8. Análisis de sensibilidad (exploratorios)
+
+- Repeticiones por decisión: 1 a 5 (primeros k ciclos del bloque).
+- Bloques de enrolamiento: 2 y 3 frente a los 4 del protocolo.
+- Las variantes de identidad no elegidas en §9.1.
+- Opcional: un segundo clasificador de época (regresión logística).
+
+## 9. Decisiones pendientes (antes de congelar)
+
+Las cifras de esta sección vienen de **dos cohortes simuladas** de 20 participantes, con el protocolo de la §2 y las semillas 0 y 1. Dicen si un método funciona *si* las personas difieren como supone el simulador (latencia, topografía, N2 y ruido provisional); no son resultados del sistema.
+
+### 9.1. Sistema principal para H2
+
+| Variante | FRR | FAR-T1 | FAR-T2 |
+|---|---|---|---|
+| K (actual) | 21 / 22 % | 0 % | 33 / 26 % |
+| K + B (correlación con la plantilla, actual) | 31 / 24 % | 0 % | 25 / 23 % |
+| K-thr (umbral propio fijado en S1) | 27 / 28 % | 0 % | 27 / 24 % |
+| **K + ID** (identidad contra modelo de fondo de S1) | 51 / 39 % | 0 % | **8,5 / 12 %** |
+| K-bg (un solo modelo con fondo) | 33 / 19 % | 8 / 10 % | 14 / 19 % |
+
+Comandos: `analysis/identity_experiment.py` y `analysis/evaluate.py` sobre `simulate_cohort.py --seed 0|1`.
+
+- K reconoce "hay P300 ante la contraseña", que cualquiera que la conozca produce. Por eso su FAR-T2 queda alrededor del 30 %.
+- B, tal como está, mejora poco.
+- K + ID es lo único que baja mucho el FAR-T2 (AUC del puntaje ID frente a T2: 0,90, contra 0,80–0,84 de K), pero con el umbral de igual error de S1 rechaza a 4 o 5 de cada 10 genuinos. El umbral fijado dentro de S1 es optimista porque no ve la variación entre días.
+- K-bg queda **descartado** como principal: acepta impostores ingenuos, porque deja de exigir el factor de conocimiento.
+
+**Propuesta:** sistema principal **K + ID**, con B y K-bg como secundarios. El identificador pasa del experimento al producto (enrolamiento, plantilla cifrada y app) antes de congelar. Requiere guardar en la plantilla un modelo de fondo derivado de los S1 de otros participantes, lo que también se declara en SECURITY.md y en el consentimiento si aplica: es información derivada del EEG de terceros.
+
+### 9.2. Punto de operación de ID
+
+Hay que elegir con qué criterio se fija el umbral en S1:
+- igual error (actual);
+- FAR objetivo en S1 (p. ej. 5 %);
+- FRR objetivo.
+
+Esto fija el compromiso FRR / FAR-T2 y debe decidirse sin mirar S2/S3.
+
+### 9.3. B: ¿veto o informativo?
+
+Hoy B es informativo (`SOUDE_B_VETO`). Si el principal es K + ID, B queda solo como análisis secundario.
+
+### 9.4. Tamaño de muestra
+
+Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (estimación puntual: su IC se calculará cuando K + ID esté integrado en `evaluate.py`). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
+
+### 9.5. Tolerancias de la compuerta
+
+Confirmar los 20 ms y el 1 % con la medición de sincronía, y los 5 epochs por clase y los 50 µV con la primera sesión técnica con el casco (sin participantes del estudio).
+
+### 9.6. Ruido del simulador
+
+El `noise_scale` 1,4 es provisional. Recalibrarlo con `calibrate_mock_noise.py --record` en la sesión técnica y repetir esta sección antes de congelar.
+
+## 10. Desviaciones
+
+| Fecha | Cambio | Motivo |
+|---|---|---|
+| — | — | — |
+
+## 11. Congelamiento
+
+| | |
+|---|---|
+| Fecha | |
+| Commit del software | |
+| Aprobado por | |
+
+Comandos del análisis confirmatorio:
+
+```bash
+python analysis/evaluate.py --logs <datos del estudio> --out results/study --boot 2000 --seed 0
+```

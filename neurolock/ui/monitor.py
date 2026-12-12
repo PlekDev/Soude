@@ -24,13 +24,13 @@ import numpy as np
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QHBoxLayout, QLabel, QPushButton,
+    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QSizePolicy, QTabWidget, QVBoxLayout, QWidget,
 )
 
 from neurolock.brain_engine import CHANNEL_NAMES, N_CHANNELS, SAMPLE_RATE
 from neurolock.monitor_core import (
-    BANDPASS_PRESETS, NOTCH_PRESETS, ERPAccumulator, LocalSource, LSLSource,
+    BANDPASS_PRESETS, NOTCH_PRESETS, ERPAccumulator, LocalSource, LSLSource, SignalRecorder,
     QUALITY_FLAT, QUALITY_LINE, QUALITY_NOISY, QUALITY_OK,
     channel_quality, filter_for_display, list_lsl_streams, spectrum,
 )
@@ -225,6 +225,7 @@ class SignalMonitorScreen(QWidget):
         self._lsl_markers: list = []
         self._paused = False
         self._quality: list[dict] = []
+        self._recorder: Optional[SignalRecorder] = None
         self.setStyleSheet(f"background: {BG_DEEP};")
 
         root = QVBoxLayout(self)
@@ -273,6 +274,22 @@ class SignalMonitorScreen(QWidget):
         self._btn_pause.setCheckable(True)
         self._btn_pause.toggled.connect(self._toggle_pause)
         row.addWidget(self._btn_pause)
+        row.addSpacing(24)
+        self._rec_label = QLineEdit()
+        self._rec_label.setPlaceholderText("label, e.g. P01_rest")
+        self._rec_label.setMaxLength(40)
+        self._rec_label.setFixedWidth(170)
+        self._rec_label.setStyleSheet(f"background: {BG_PANEL}; color: {TEXT_HI}; "
+                                      f"border: 1px solid {BORDER}; padding: 3px 6px; {MONO}")
+        row.addWidget(self._rec_label)
+        self._btn_rec = _button("● REC", DANGER)
+        self._btn_rec.setCheckable(True)
+        self._btn_rec.setToolTip("Record the continuous signal (8 channels + markers) to "
+                                 "logs/monitor/. Not a study session.")
+        self._btn_rec.toggled.connect(self._toggle_record)
+        row.addWidget(self._btn_rec)
+        self._rec_info = _label("")
+        row.addWidget(self._rec_info)
         row.addStretch()
         root.addLayout(row)
 
@@ -303,7 +320,7 @@ class SignalMonitorScreen(QWidget):
 
         row = QHBoxLayout()
         row.addWidget(_label("Quality: OK · LINE = mains interference · NOISY = poor contact / "
-                             "movement · FLAT = no signal.   Nothing is written to disk from this view.", 10))
+                             "movement · FLAT = no signal.   Only ● REC writes to disk (logs/monitor/).", 10))
         row.addStretch()
         if not standalone:
             back = _button("←  BACK", TEXT_LO)
@@ -360,6 +377,7 @@ class SignalMonitorScreen(QWidget):
         self._btn_connect.setText("RECONNECT")
 
     def _disconnect(self):
+        self._finish_recording()
         if self._source is not None:
             self._source.stop()
         self._source = None
@@ -378,7 +396,9 @@ class SignalMonitorScreen(QWidget):
         self._erp_view.start_live(interval_ms=500)
 
     def stop(self):
-        """Llamar al salir: no se gasta CPU con la pantalla oculta."""
+        """Llamar al salir: no se gasta CPU con la pantalla oculta.  Una
+        grabación en curso se guarda (fuera de la pantalla no se lee la fuente)."""
+        self._finish_recording()
         self._timer.stop()
         self._erp_view.stop_live()
 
@@ -390,6 +410,39 @@ class SignalMonitorScreen(QWidget):
         self.stop()
         self.sig_back.emit()
 
+    # ── Grabación ─────────────────────────────────────────────────────────────
+    def _toggle_record(self, on: bool):
+        if on:
+            if self._source is None:
+                self._btn_rec.setChecked(False)
+                self._rec_info.setText("Connect a source first")
+                return
+            self._recorder = SignalRecorder(self._source, self._rec_label.text())
+            self._rec_label.setEnabled(False)
+            self._btn_rec.setText("■ STOP")
+            self._rec_info.setText("recording…")
+        else:
+            self._finish_recording()
+
+    def _finish_recording(self):
+        rec, self._recorder = self._recorder, None
+        if rec is None:
+            return
+        try:
+            out = rec.stop()
+            msg = (f"saved {rec.duration_s:.0f} s → {out}" if out else "nothing recorded")
+            if rec.lost_samples:
+                msg += f"  (⚠ {rec.lost_samples} samples lost)"
+        except Exception as exc:
+            logger.exception("Recording failed: %s", exc)
+            msg = f"⚠ recording NOT saved: {exc}"
+        self._rec_info.setText(msg)
+        self._rec_label.setEnabled(True)
+        self._btn_rec.blockSignals(True)
+        self._btn_rec.setChecked(False)
+        self._btn_rec.blockSignals(False)
+        self._btn_rec.setText("● REC")
+
     def _toggle_pause(self, on: bool):
         self._paused = on
         self._btn_pause.setText("RESUME" if on else "PAUSE")
@@ -398,8 +451,16 @@ class SignalMonitorScreen(QWidget):
         src = self._source
         if src is None:
             return
+        new_markers = self._erp.update() if self._erp else []    # aunque esté en pausa
+        if self._recorder is not None:
+            self._recorder.add_markers(new_markers)
+            self._recorder.poll()
+            d = self._recorder.duration_s
+            self._rec_info.setText(f"● {int(d // 60):02d}:{int(d % 60):02d}  "
+                                   f"{self._recorder.n_samples} samples"
+                                   + (f"  ⚠ {self._recorder.lost_samples} lost"
+                                      if self._recorder.lost_samples else ""))
         if self._erp:
-            self._erp.update()                    # aunque esté en pausa
             erp = self._erp.get_erp_data()
             self._erp_info.setText(f"Target epochs {erp['n_target']}  ·  non-target "
                                    f"{erp['n_nontarget']}  ·  rejected {self._erp.n_rejected}  "

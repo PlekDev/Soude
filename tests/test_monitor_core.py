@@ -119,3 +119,93 @@ def test_lsl_loopback_with_markers():
         assert row is not None and abs(row[0, 0] - SAMPLE_RATE // 4) <= 1   # marker ↔ sample
     finally:
         src.stop()
+
+
+# ── Grabación continua (botón REC del monitor) ────────────────────────────────
+class _FakeSource:
+    """Fuente determinista: un _SampleRing alimentado a mano."""
+    name = "fake"
+
+    def __init__(self, seconds=10, stamps=True):
+        from neurolock.monitor_core import _SampleRing
+        self._ring = _SampleRing(seconds=seconds)
+        self._stamps = stamps
+        self.buffer_samples = self._ring.size
+        self.t = 0
+
+    def push(self, n):
+        rows = np.arange(self.t, self.t + n, dtype=float)[:, None] * np.ones(8)
+        self._ring.write(rows, 1000.0 + np.arange(self.t, self.t + n) / 250)
+        self.t += n
+
+    @property
+    def total_written(self):
+        return self._ring.total
+
+    def read(self, s, n):
+        return self._ring.read(s, n)
+
+    def read_stamps(self, s, n):
+        return self._ring.read_stamps(s, n) if self._stamps else None
+
+
+def test_recorder_continuous_markers_and_stamps(tmp_path):
+    import csv
+    import json
+    from neurolock.monitor_core import MonitorMarker, SignalRecorder
+    src = _FakeSource()
+    src.push(500)                                    # before REC: not recorded
+    rec = SignalRecorder(src, "P01 rest/eyes", root=tmp_path)
+    for _ in range(10):
+        src.push(25)
+        rec.poll()
+    rec.add_markers([MonitorMarker(600, 7, True), MonitorMarker(100, 1, False)])  # 2nd predates REC
+    out = rec.stop()
+    assert out.name.endswith("_P01_rest_eyes")       # label sanitised
+    z = np.load(out / "recording.npz")
+    assert z["eeg"].shape == (250, 8) and int(z["first_sample_index"]) == 500
+    assert np.array_equal(z["eeg"][:, 0], np.arange(500, 750))      # contiguous, no repeats
+    assert np.allclose(z["lsl_timestamps"], 1000 + np.arange(500, 750) / 250)
+    assert list(z["marker_sample_index"]) == [600] and bool(z["marker_is_target"][0])
+    rows = list(csv.DictReader(open(out / "eeg.csv")))
+    assert len(rows) == 250 and rows[100]["stimulus"] == "7" and rows[100]["is_target"] == "1"
+    meta = json.loads((out / "meta.json").read_text())
+    assert meta["kind"] == "monitor_recording" and meta["lost_samples"] == 0
+    assert meta["duration_s"] == 1.0 and meta["n_markers"] == 1
+
+
+def test_recorder_counts_lost_samples_instead_of_inventing(tmp_path):
+    from neurolock.monitor_core import SignalRecorder
+    src = _FakeSource(seconds=4, stamps=False)      # 1000-sample ring
+    rec = SignalRecorder(src, root=tmp_path)
+    src.push(200)
+    rec.poll()
+    src.push(3000)                                   # monitor stalled > buffer
+    rec.poll()
+    out = rec.stop()
+    z = np.load(out / "recording.npz")
+    assert rec.lost_samples > 0
+    assert len(z["eeg"]) + rec.lost_samples == 3200
+    assert np.array_equal(z["eeg"][:, 0], z["sample_index"])        # every row knows its index
+    assert "lsl_timestamps" not in z.files
+
+
+def test_recorder_with_local_engine(tmp_path):
+    import time
+    from neurolock.brain_engine import BrainEngine, MockUnicorn
+    from neurolock.monitor_core import LocalSource, SignalRecorder
+    engine = BrainEngine(device=MockUnicorn())
+    engine.start()
+    try:
+        engine.wait_for_signal(0.5)
+        src = LocalSource(engine)
+        rec = SignalRecorder(src, root=tmp_path)
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < 1.0:
+            time.sleep(0.07)
+            rec.poll()
+        out = rec.stop()
+    finally:
+        engine.stop()
+    z = np.load(out / "recording.npz")
+    assert 200 <= len(z["eeg"]) <= 320 and np.all(np.diff(z["sample_index"]) == 1)

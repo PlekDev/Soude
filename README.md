@@ -108,6 +108,8 @@ python -m neurolock.ui.monitor      # SCAN LSL → pick Unicorn_EEG (+ Soude_Mar
 
 The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine running the scan must also set `SOUDE_LSL_MARKERS=1`. **This broadcasts which images are the password**, so use it only for testing on a trusted network.
 
+**● REC** records the continuous signal of the connected source (local or LSL) with its markers, e.g. to check electrode placement or a resting baseline before a session. Type an optional label (`P01_rest`) and press REC; press STOP (or leave the monitor / change source) to save to `logs/monitor/<YYYYmmdd_HHMMSS>_<label>/`: `recording.npz` (8 EEG channels in µV, sample index, markers, LSL timestamps when the source is LSL), `eeg.csv` (the same as a table) and `meta.json` (source, duration, per-channel quality, lost samples). These recordings are not study sessions and the analysis tools ignore them. If the monitor falls behind the source buffer, missing samples are counted (`lost_samples`, `gaps`), never filled in.
+
 ### Environment switches
 
 | Variable | Effect |

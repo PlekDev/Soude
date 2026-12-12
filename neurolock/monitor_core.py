@@ -25,6 +25,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
@@ -103,6 +104,14 @@ class LocalSource:
     def read(self, start: int, n: int) -> Optional[np.ndarray]:
         return self._engine.buffer.read_eeg_from(start, n)
 
+    def read_stamps(self, start: int, n: int) -> Optional[np.ndarray]:
+        return None                    # the local buffer has no per-sample time
+
+    @property
+    def buffer_samples(self) -> int:
+        from neurolock.brain_engine import BUFFER_SAMPLES
+        return BUFFER_SAMPLES
+
     def new_markers(self) -> list[MonitorMarker]:
         markers = self._engine.get_markers()
         if len(markers) < self._markers_seen:      # se limpiaron (nuevo escaneo)
@@ -142,6 +151,12 @@ class _SampleRing:
                 return None
             idx = np.arange(start, start + n) % self.size
             return self._data[idx].copy()
+
+    def read_stamps(self, start: int, n: int) -> Optional[np.ndarray]:
+        with self._lock:
+            if start < 0 or n <= 0 or start + n > self.total or start < self.total - self.size:
+                return None
+            return self._ts[np.arange(start, start + n) % self.size].copy()
 
     def index_at(self, t: float) -> Optional[int]:
         """Índice absoluto de la muestra con timestamp más cercano a t."""
@@ -273,6 +288,14 @@ class LSLSource:
     def read(self, start: int, n: int) -> Optional[np.ndarray]:
         return self._ring.read(start, n)
 
+    def read_stamps(self, start: int, n: int) -> Optional[np.ndarray]:
+        """LSL timestamps (local clock, time-corrected) of each sample."""
+        return self._ring.read_stamps(start, n)
+
+    @property
+    def buffer_samples(self) -> int:
+        return self._ring.size
+
     def new_markers(self) -> list[MonitorMarker]:
         with self._lock:
             out, self._markers = self._markers, []
@@ -386,9 +409,12 @@ class ERPAccumulator:
         self.n_rejected = 0
         self._pending.clear()
 
-    def update(self) -> None:
+    def update(self) -> list[MonitorMarker]:
+        """Procesa las épocas completas; devuelve los marcadores nuevos que
+        tomó de la fuente (para quien más los necesite, p. ej. el grabador)."""
         from neurolock.signal_processing import baseline_correct, filter_epoch, is_artifact
-        self._pending.extend(self._source.new_markers())
+        new = self._source.new_markers()
+        self._pending.extend(new)
         total = self._source.total_written
         still = []
         for m in self._pending:
@@ -407,6 +433,7 @@ class ERPAccumulator:
             if m.is_target:
                 self._sumsq_t += ep ** 2
         self._pending = still
+        return new
 
     def _avg(self, target: bool) -> Optional[np.ndarray]:
         n = self._n[target]
@@ -427,3 +454,148 @@ class ERPAccumulator:
                 "target_sem": sem.tolist(), "p300_onset_ms": self._win[0],
                 "p300_offset_ms": self._win[1], "n_target": self._n[True],
                 "n_nontarget": self._n[False]}
+
+
+# ── Grabación continua desde el monitor ───────────────────────────────────────
+def _safe_label(text: str) -> str:
+    import re
+    return re.sub(r"[^A-Za-z0-9_-]+", "_", text.strip())[:40].strip("_")
+
+
+class SignalRecorder:
+    """Graba la señal continua de una fuente del monitor (local o LSL), con
+    sus marcadores, para revisar calidad, colocación, reposo, etc.
+
+    No es una sesión del estudio: se guarda aparte, en
+    ``logs/monitor/<YYYYmmdd_HHMMSS>[_<etiqueta>]/``:
+
+        recording.npz  eeg (n, 8) µV, first_sample_index, sample_rate,
+                       channels, marker_* (y lsl_timestamps si la fuente es LSL)
+        eeg.csv        sample_index, time_s, 8 canales, stimulus, is_target
+                       (+ lsl_time con LSL)
+        meta.json      fuente, inicio/fin, duración, muestras perdidas,
+                       calidad por canal de toda la grabación, versión
+
+    ``poll()`` se llama en cada refresco del monitor; si se atrasa más que el
+    búfer de la fuente, las muestras perdidas se cuentan (``lost_samples``),
+    no se inventan.
+    """
+
+    def __init__(self, source, label: str = "", root=None):
+        from datetime import datetime
+        from neurolock.data_logger import LOG_DIR
+        self._source = source
+        self.label = _safe_label(label)
+        self._root = Path(root) if root is not None else LOG_DIR / "monitor"
+        self._started = datetime.now()
+        self._start = self._pos = source.total_written
+        self._eeg: list[np.ndarray] = []
+        self._stamps: list[np.ndarray] = []
+        self._markers: list[MonitorMarker] = []
+        self.lost_samples = 0
+        self._gaps: list[tuple[int, int]] = []        # (first lost index, count)
+
+    @property
+    def n_samples(self) -> int:
+        return sum(len(c) for c in self._eeg)
+
+    @property
+    def duration_s(self) -> float:
+        return self.n_samples / SAMPLE_RATE
+
+    def poll(self) -> None:
+        total = self._source.total_written
+        oldest = total - self._source.buffer_samples + SAMPLE_RATE   # margen de seguridad
+        if self._pos < oldest:
+            self._gaps.append((self._pos, oldest - self._pos))
+            self.lost_samples += oldest - self._pos
+            self._pos = oldest
+        n = total - self._pos
+        if n <= 0:
+            return
+        chunk = self._source.read(self._pos, n)
+        if chunk is None:
+            return
+        stamps = self._source.read_stamps(self._pos, n)
+        self._eeg.append(chunk)
+        if stamps is not None:
+            self._stamps.append(stamps)
+        self._pos += n
+
+    def add_markers(self, markers: list[MonitorMarker]) -> None:
+        self._markers += [m for m in markers if m.sample_index >= self._start]
+
+    def stop(self) -> Optional[Path]:
+        """Escribe la grabación y devuelve su carpeta (None si está vacía)."""
+        import csv
+        import json
+        from datetime import datetime, timezone
+        self.poll()
+        if not self._eeg:
+            return None
+        eeg = np.concatenate(self._eeg)
+        # Índice absoluto de cada muestra guardada (los huecos se saltan)
+        idx = np.concatenate([np.arange(p, p + len(c)) for p, c in self._chunk_starts()])
+        stamps = np.concatenate(self._stamps) if len(self._stamps) == len(self._eeg) else None
+        name = self._started.strftime("%Y%m%d_%H%M%S") + (f"_{self.label}" if self.label else "")
+        out = self._root / name
+        n = 2
+        while out.exists():
+            out = self._root / f"{name}_{n}"
+            n += 1
+        out.mkdir(parents=True)
+        mk = self._markers
+        arrays = dict(eeg=eeg, sample_index=idx, first_sample_index=np.array(self._start),
+                      sample_rate=np.array(SAMPLE_RATE), channels=np.array(CHANNEL_NAMES),
+                      marker_sample_index=np.array([m.sample_index for m in mk], dtype=np.int64),
+                      marker_image_id=np.array([m.image_id for m in mk], dtype=np.int64),
+                      marker_is_target=np.array([m.is_target for m in mk], dtype=bool))
+        if stamps is not None:
+            arrays["lsl_timestamps"] = stamps
+        np.savez_compressed(out / "recording.npz", **arrays)
+
+        stim = {m.sample_index: m for m in mk}
+        with open(out / "eeg.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["sample_index", "time_s", *CHANNEL_NAMES, "stimulus", "is_target"]
+                       + (["lsl_time"] if stamps is not None else []))
+            for k, (s, row) in enumerate(zip(idx, eeg)):
+                m = stim.get(int(s))
+                w.writerow([int(s), f"{(s - self._start) / SAMPLE_RATE:.4f}",
+                            *(f"{v:.3f}" for v in row),
+                            m.image_id if m else "", int(m.is_target) if m else ""]
+                           + ([f"{stamps[k]:.6f}"] if stamps is not None else []))
+
+        from neurolock.session_schema import software_info
+        quality = channel_quality(eeg) if len(eeg) >= SAMPLE_RATE else []
+        meta = {
+            "kind": "monitor_recording",
+            "note": "Signal Monitor recording — not a study session.",
+            "label": self.label,
+            "source": self._source.name,
+            "started_at": self._started.astimezone(timezone.utc).isoformat(timespec="milliseconds"),
+            "ended_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+            "duration_s": round(len(eeg) / SAMPLE_RATE, 3),
+            "n_samples": int(len(eeg)), "sample_rate": SAMPLE_RATE,
+            "channels": list(CHANNEL_NAMES),
+            "first_sample_index": int(self._start),
+            "lost_samples": int(self.lost_samples),
+            "gaps": [{"first_sample_index": int(a), "n_samples": int(b)} for a, b in self._gaps],
+            "n_markers": len(mk),
+            "lsl_timestamps": stamps is not None,
+            "quality": [{k: (round(v, 3) if isinstance(v, float) else v) for k, v in q.items()}
+                        for q in quality],
+            "software": software_info(),
+        }
+        (out / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        logger.info("Monitor recording saved: %s (%.1f s)", out, meta["duration_s"])
+        return out
+
+    def _chunk_starts(self):
+        """(índice inicial, bloque) de cada lectura, reconstruido con los huecos."""
+        pos, gaps = self._start, list(self._gaps)
+        for c in self._eeg:
+            while gaps and gaps[0][0] == pos:
+                pos += gaps.pop(0)[1]
+            yield pos, c
+            pos += len(c)

@@ -30,29 +30,14 @@ from neurolock.biometrics import (  # noqa: E402
     EnrollmentBlock, KEY_ENV_VAR, enroll, key_from_env, save_template,
 )
 from neurolock.brain_engine import BrainEngine, MockUnicorn  # noqa: E402
-from neurolock.signal_processing import AuthenticationPipeline, EPOCH_DURATION_S  # noqa: E402
-from neurolock.stimulus_runner import ParadigmConfig, StimulusRunner  # noqa: E402
-
-IMAGE_COUNT = 20
+from neurolock.enrollment import IMAGE_COUNT, run_enrollment_block  # noqa: E402
 
 
 def run_block(engine: BrainEngine, targets: list[int], verbose: bool) -> EnrollmentBlock:
-    engine.clear_markers()
-    pipeline = AuthenticationPipeline(engine, target_ids=targets)
-
-    def on_show(image_id: int, is_target: bool) -> None:
-        # Con el simulador, BrainEngine.mark_stimulus inyecta el P300 alineado.
+    def on_show(image_id: int, _is_target: bool) -> None:
         if verbose:
             print(f"  img {image_id:02d}", end="\r", flush=True)
-
-    runner = StimulusRunner(engine, ParadigmConfig(total_images=IMAGE_COUNT, n_targets=len(targets)))
-    runner.set_password_ids(targets)
-    runner.set_callbacks(on_show=on_show, on_blank=lambda: None, on_complete=lambda _events: None)
-    runner.run_sync()
-    time.sleep(EPOCH_DURATION_S + 0.1)   # que lleguen las muestras de la última época
-
-    stats = pipeline.process_all_markers()
-    return EnrollmentBlock(epochs=pipeline.get_epochs_in_order(), n_rejected=stats["rejected"])
+    return run_enrollment_block(engine, targets, on_show=on_show)
 
 
 def main() -> int:

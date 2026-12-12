@@ -31,6 +31,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton,
     QVBoxLayout, QHBoxLayout, QStackedWidget, QFrame, QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect, QGridLayout, QProgressBar, QMessageBox, QSizePolicy,
+    QInputDialog,
 )
 
 from neurolock.brain_engine import BrainEngine, MockUnicorn, SAMPLE_RATE, N_CHANNELS, CHANNEL_NAMES
@@ -57,6 +58,14 @@ IMAGE_COUNT = 20   # IDs 0–19
 UNICORN_SERIAL = os.environ.get("UNICORN_SERIAL", "")  # set to "" for mock
 # Plantilla biométrica cifrada (tools/enroll.py).  Vacío = regla baseline.
 SOUDE_TEMPLATE = os.environ.get("SOUDE_TEMPLATE", "")
+# Bloques del enrolamiento biométrico desde la app.  Mínimo 3: con 2, la
+# validación cruzada entrena K con un solo bloque y en el simulador no
+# llegó a aceptar ningún bloque retenido (0/2); con 3 aceptó 3/3.
+try:
+    ENROLL_BLOCKS = max(3, int(os.environ.get("SOUDE_ENROLL_BLOCKS", "3")))
+except ValueError:
+    ENROLL_BLOCKS = 3
+TEMPLATES_DIR = Path("data/templates")
 
 
 def _load_template_from_env():
@@ -237,6 +246,34 @@ def render_stimulus_pixmap(img_id: int, size: int, with_label: bool = True) -> Q
         painter.drawText(px.rect(), Qt.AlignmentFlag.AlignCenter, symbol)
     painter.end()
     return px
+
+
+# ── Worker Thread for one Enrollment Block ────────────────────────────────────
+class EnrollmentBlockWorker(QObject):
+    """Runs one enrollment block off the main thread (same stimulus display
+    signals as ParadigmWorker) and emits the resulting EnrollmentBlock."""
+    sig_show_image = pyqtSignal(int, bool)
+    sig_show_blank = pyqtSignal()
+    sig_done       = pyqtSignal(object)    # EnrollmentBlock, or Exception on failure
+
+    def __init__(self, engine: BrainEngine, password_ids: list[int]):
+        super().__init__()
+        self._engine = engine
+        self._password_ids = list(password_ids)
+
+    def run(self) -> None:
+        from neurolock.enrollment import run_enrollment_block
+        try:
+            block = run_enrollment_block(
+                self._engine, self._password_ids,
+                on_show=lambda i, t: self.sig_show_image.emit(i, t),
+                on_blank=lambda: self.sig_show_blank.emit(),
+                total_images=IMAGE_COUNT,
+            )
+            self.sig_done.emit(block)
+        except Exception as exc:          # never let it escape the Qt slot
+            logger.exception("Enrollment block failed: %s", exc)
+            self.sig_done.emit(exc)
 
 
 # ── Worker Thread for Paradigm ─────────────────────────────────────────────────
@@ -984,6 +1021,7 @@ class EnrollmentScreen(QWidget):
     their mental password, then clicks CONFIRM.
     """
     sig_confirmed = pyqtSignal(list)   # emits list of 3 selected image IDs
+    sig_biometric = pyqtSignal(list)   # same, then run biometric enrollment blocks
 
     _THUMB = 110    # thumbnail size (px)
     _COLS  = 5
@@ -1036,7 +1074,16 @@ class EnrollmentScreen(QWidget):
         self._btn_confirm = GlowButton("CONFIRM SELECTION", Colors.SUCCESS)
         self._btn_confirm.setEnabled(False)
         self._btn_confirm.clicked.connect(self._confirm)
+        self._btn_biometric = GlowButton("CONFIRM + BIOMETRIC ENROLLMENT", Colors.ACCENT)
+        self._btn_biometric.setEnabled(False)
+        self._btn_biometric.setToolTip(
+            "Runs several scan blocks with these images and creates an encrypted "
+            "biometric template (needs SOUDE_TEMPLATE_KEY)."
+        )
+        self._btn_biometric.clicked.connect(
+            lambda: self.sig_biometric.emit(list(self._selected)))
         row.addStretch()
+        row.addWidget(self._btn_biometric)
         row.addWidget(self._btn_confirm)
         layout.addLayout(row)
 
@@ -1066,6 +1113,7 @@ class EnrollmentScreen(QWidget):
             f"Click 3 images to select your password  ({n} / 3 selected)"
         )
         self._btn_confirm.setEnabled(n == 3)
+        self._btn_biometric.setEnabled(n == 3)
 
     def _confirm(self):
         self.sig_confirmed.emit(list(self._selected))
@@ -1077,6 +1125,7 @@ class EnrollmentScreen(QWidget):
         self._selected.clear()
         self._hint.setText("Click 3 images to select your password  (0 / 3 selected)")
         self._btn_confirm.setEnabled(False)
+        self._btn_biometric.setEnabled(False)
 
 
 # ── Home Screen ────────────────────────────────────────────────────────────────
@@ -1416,6 +1465,7 @@ class MainWindow(QMainWindow):
         self._result_screen.sig_open_vault.connect(self._open_vault)
         self._vault_screen.sig_lock.connect(self._go_home)
         self._enrollment_screen.sig_confirmed.connect(self._on_enrollment_done)
+        self._enrollment_screen.sig_biometric.connect(self._start_biometric_enrollment)
         self._signal_monitor_screen.sig_back.connect(self._go_home)
 
         self._impedance_checker = ImpedanceChecker()
@@ -1425,6 +1475,9 @@ class MainWindow(QMainWindow):
 
         self._paradigm_thread: Optional[QThread] = None
         self._worker: Optional[ParadigmWorker]   = None
+        self._enroll_thread: Optional[QThread] = None
+        self._enroll_worker: Optional[EnrollmentBlockWorker] = None
+        self._enroll_state: Optional[dict] = None
 
         QTimer.singleShot(200, self._init_engine)
 
@@ -1461,9 +1514,163 @@ class MainWindow(QMainWindow):
         self._stack.setCurrentIndex(4)
 
     def _on_enrollment_done(self, selected_ids: list):
+        if self._template is not None and set(selected_ids) != set(self._template.target_ids):
+            logger.info("New password images — the loaded biometric template no longer applies.")
+            self._template = None
         self._password_ids = selected_ids
         self._home_screen.set_password_preview(selected_ids)
         logger.info("Password enrolled: image IDs %s", selected_ids)
+        self._stack.setCurrentIndex(0)
+
+    # ── Biometric enrollment (multi-block) ────────────────────────────────────
+    @pyqtSlot(list)
+    def _start_biometric_enrollment(self, selected_ids: list):
+        from neurolock.biometrics import KEY_ENV_VAR, key_from_env
+        try:
+            key = key_from_env()
+        except (RuntimeError, ValueError) as exc:
+            QMessageBox.warning(
+                self, "Biometric enrollment",
+                f"{exc}\n\nGenerate a key with:\n"
+                f"python -c \"from neurolock.biometrics import generate_key; print(generate_key())\"\n"
+                f"and put it in {KEY_ENV_VAR} in your .env, then restart the app.",
+            )
+            return
+        try:
+            self._engine.check_health()
+        except RuntimeError as exc:
+            QMessageBox.critical(self, "Device Error", f"EEG device error:\n{exc}")
+            return
+
+        subject, ok = QInputDialog.getText(
+            self, "Biometric enrollment",
+            "Participant pseudonym (e.g. P01 — never a real name):",
+        )
+        subject = subject.strip()
+        if not ok or not subject:
+            return
+        if not subject.replace("_", "").replace("-", "").isalnum():
+            QMessageBox.warning(self, "Biometric enrollment",
+                                "Use only letters, digits, '-' or '_' in the pseudonym.")
+            return
+
+        self._enroll_state = {"ids": list(selected_ids), "subject": subject,
+                              "key": key, "blocks": []}
+        self._sq_timer.stop()
+        QMessageBox.information(
+            self, "Biometric enrollment",
+            f"{ENROLL_BLOCKS} scan blocks (~1 min each) will run with your 3 images.\n\n"
+            "Focus on your password images every time they appear.\n"
+            "Keep still and blink as little as possible.",
+        )
+        self._run_enrollment_block()
+
+    def _run_enrollment_block(self):
+        st = self._enroll_state
+        n = len(st["blocks"]) + 1
+        self._stimulus_screen.set_status(f"ENROLLMENT BLOCK {n}/{ENROLL_BLOCKS} — PREPARING…",
+                                         Colors.TEXT_LO)
+        self._stack.setCurrentIndex(1)
+
+        self._enroll_worker = EnrollmentBlockWorker(self._engine, st["ids"])
+        self._enroll_thread = QThread()
+        self._enroll_worker.moveToThread(self._enroll_thread)
+        self._enroll_worker.sig_show_image.connect(self._stimulus_screen.show_image)
+        self._enroll_worker.sig_show_blank.connect(self._stimulus_screen.show_blank)
+        self._enroll_worker.sig_done.connect(self._on_enrollment_block_done)
+        self._enroll_thread.started.connect(self._enroll_worker.run)
+        self._enroll_thread.start()
+        self._enroll_thread.setPriority(QThread.Priority.TimeCriticalPriority)
+        self._stimulus_screen.set_status(
+            f"ENROLLMENT BLOCK {n}/{ENROLL_BLOCKS} — FOCUS ON YOUR KEY IMAGES", Colors.ACCENT)
+
+    @pyqtSlot(object)
+    def _on_enrollment_block_done(self, outcome):
+        if self._enroll_thread:
+            self._enroll_thread.quit()
+            self._enroll_thread.wait()
+        st = self._enroll_state
+        if isinstance(outcome, Exception):
+            QMessageBox.critical(self, "Biometric enrollment", f"Block failed:\n{outcome}")
+            self._finish_enrollment()
+            return
+
+        st["blocks"].append(outcome)
+        n = len(st["blocks"])
+        problem = outcome.quality_problem()
+        quality = (f"{outcome.n_target} target / {outcome.n_nontarget} non-target clean epochs, "
+                   f"{outcome.n_rejected} rejected")
+        if problem:
+            quality += f"\n\n⚠ This block will be DISCARDED: {problem}"
+
+        if n < ENROLL_BLOCKS:
+            reply = QMessageBox.question(
+                self, "Biometric enrollment",
+                f"Block {n}/{ENROLL_BLOCKS} finished.\n{quality}\n\n"
+                "Rest for a moment. Continue with the next block?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                self._run_enrollment_block()
+            else:
+                self._finish_enrollment()
+            return
+
+        self._complete_enrollment(quality)
+
+    def _complete_enrollment(self, last_quality: str):
+        from neurolock.biometrics import enroll, save_template
+        st = self._enroll_state
+        try:
+            report = enroll(st["blocks"], st["subject"], st["ids"])
+            path = TEMPLATES_DIR / f"{st['subject']}.tpl"
+            if path.exists():
+                reply = QMessageBox.question(
+                    self, "Biometric enrollment",
+                    f"{path} already exists. Overwrite it?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    self._finish_enrollment()
+                    return
+            save_template(report.template, path, st["key"])
+        except Exception as exc:
+            logger.exception("Biometric enrollment failed: %s", exc)
+            QMessageBox.critical(self, "Biometric enrollment",
+                                 f"Last block: {last_quality}\n\nEnrollment failed:\n{exc}")
+            self._finish_enrollment()
+            return
+
+        # Active for this run; SOUDE_TEMPLATE makes it persist across restarts.
+        self._template = report.template
+        self._password_ids = list(st["ids"])
+        self._home_screen.set_password_preview(self._password_ids)
+
+        warnings = []
+        if report.template.b_threshold <= 0.0:
+            warnings.append("Identity similarity between your own blocks is very low; "
+                            "the identity factor will barely filter. Consider re-enrolling.")
+        if report.cv_k_accepts < report.cv_k_blocks:
+            warnings.append("Not every held-out block was accepted; expect some false rejections.")
+        text = (
+            f"Template saved (encrypted) to:\n{path}\n\n"
+            f"Blocks used: {report.used_blocks}   discarded: {len(report.discarded_blocks)}\n"
+            f"Cross-validated knowledge score (SPRT) accepted {report.cv_k_accepts}/{report.cv_k_blocks}\n"
+            f"Identity score B per block: {', '.join(f'{b:.2f}' for b in report.cv_b_scores)}"
+            f"   (threshold {report.template.b_threshold:.2f})\n\n"
+            f"The template is active now. To load it on every start, set\n"
+            f"SOUDE_TEMPLATE={path}  in your .env"
+        )
+        if warnings:
+            text += "\n\n⚠ " + "\n⚠ ".join(warnings)
+        QMessageBox.information(self, "Biometric enrollment complete", text)
+        self._finish_enrollment()
+
+    def _finish_enrollment(self):
+        if self._enroll_state is not None:
+            self._enroll_state["key"] = None      # don't keep the key around
+        self._enroll_state = None
+        self._sq_timer.start(1500)
         self._stack.setCurrentIndex(0)
 
     def _update_signal_quality(self):
@@ -1520,9 +1727,10 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event):
         self._sq_timer.stop()
-        if self._paradigm_thread and self._paradigm_thread.isRunning():
-            self._paradigm_thread.quit()
-            self._paradigm_thread.wait(2000)
+        for thread in (self._paradigm_thread, self._enroll_thread):
+            if thread and thread.isRunning():
+                thread.quit()
+                thread.wait(2000)
         self._engine.stop()
         super().closeEvent(event)
 

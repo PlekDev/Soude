@@ -146,12 +146,27 @@ All three accept `--mock` to exercise the flow without hardware (mock data train
 
 ## Session logs
 
-Each block — authentication **and** enrollment — writes `logs/<session_id>/` (schema: `neurolock/session_schema.py`):
+Each block — authentication **and** enrollment — is saved per participant and session (schema: `neurolock/session_schema.py`):
 
-- `session.json` — `subject_id` (pseudonym), `session_number` (1–3), `block_type` (`enrollment` | `genuine` | `impostor_naive`), start/end time, software version (git commit + uncommitted-changes flag), device, paradigm and processing parameters, decision policy (SPRT α/β/clip, B veto), template id (sha256, not its content), per-channel quality before the scan, rejected epochs by reason, decision with its K (SPRT) and B scores. Validated before writing.
+```
+logs/
+  index.csv                                  one row per block: subject, session, type, quality, decision, path
+  P01/
+    S1/20261212_101500_enrollment/ …
+    S2/20261219_093000_genuine/ …
+    S2/20261219_094500_impostor_naive/ …
+```
+
+Inside each block folder:
+
+- `session.json` — `subject_id` (pseudonym), `session_number` (1–3), `block_type` (`enrollment` | `genuine` | `impostor_naive`), start/end time, software version (git commit + uncommitted-changes flag), device, paradigm and processing parameters, decision policy (SPRT α/β/clip, B veto), template id (sha256, not its content), quality gate report, decision with its K (SPRT) and B scores. Validated before writing.
 - `markers.csv` — one row per stimulus: image, target, sample index, timestamp, valid, reject reason
-- `epochs.npz` — the **raw** window of every stimulus including the 100 ms pre-stimulus baseline (`raw_<i>`, `pre_samples`)
+- `epochs.npz` — the **raw** window of every stimulus including the 100 ms pre-stimulus baseline (`raw_<i>`, `pre_samples`): what reanalysis uses
+- `continuous.npz` — the whole block as recorded, from 10 s before the first stimulus to the end of the last epoch: 8 EEG channels (µV), accelerometer, gyroscope, battery, and `first_sample_index` in the same sample index as `markers.csv`
+- `eeg.csv` — the same 8 EEG channels as a table (`sample_index`, `time_s` from the first stimulus, `Fz … PO8`, `stimulus`, `is_target`), for a spreadsheet or quick plots
 - `summary.txt` — human-readable summary
+
+`find_sessions("logs", subject_id="P01", block_type="genuine")` and `load_continuous(dir)` are in `neurolock/session_schema.py`. Sessions saved flat (`logs/<id>/`) by an earlier version: `python tools/reorganize_logs.py` previews the move, `--apply` does it.
 
 **Quality gate** (`neurolock/quality.py`, same rules live, in enrollment and offline): before any decision every block gets `OK`, `RETRY` (transient: > 50 % epochs rejected or < 5 valid epochs per class — the participant tries again) or `ABORT` (setup: a flat or persistently noisy channel, marker–sample misalignment > 20 ms, sampling rate off by > 1 %, missing stimuli — the experimenter fixes it). RETRY/ABORT carry no decision and count toward the failure-to-acquire rate; the report (per-channel σ, sync residual and estimated rate) goes into `session.json`, and `reassess(dir)` recomputes it. The 20 ms sync tolerance is provisional until the timing is measured with the headset (§5.4); a constant display→EEG latency needs a photodiode and is not detected here.
 

@@ -1081,10 +1081,9 @@ class DebugViewer(QMainWindow):
         self._session_combo.clear()
         if not LOGS_DIR.exists():
             return
-        sessions = sorted(
-            [d for d in LOGS_DIR.iterdir() if d.is_dir() and (d / "markers.csv").exists()],
-            reverse=True,
-        )
+        # Any depth: logs/<subject>/S<n>/<date>_<type>/ and older flat logs/<id>/
+        sessions = sorted({p.parent for p in LOGS_DIR.rglob("markers.csv")},
+                          key=lambda d: d.name, reverse=True)
         for s in sessions:
             # Quick peek at result
             ar_path = s / "auth_result.json"
@@ -1099,7 +1098,7 @@ class DebugViewer(QMainWindow):
                     badge = " ✓" if ar.get("granted") else (" ·" if ar.get("decision") == "NONE" else " ✗")
                 except Exception:
                     pass
-            self._session_combo.addItem(s.name + badge, userData=s)
+            self._session_combo.addItem(s.relative_to(LOGS_DIR).as_posix() + badge, userData=s)
 
     def _load_selected(self) -> None:
         path = self._session_combo.currentData()

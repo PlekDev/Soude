@@ -168,6 +168,30 @@ def validate(meta: dict) -> None:
 
 
 # ── Lectura y reanálisis ──────────────────────────────────────────────────────
+def find_sessions(root: str | Path, **filters) -> list[Path]:
+    """Carpetas de sesión bajo ``root`` (cualquier profundidad), en orden.
+    filters: subject_id=..., session_number=..., block_type=... (de session.json)."""
+    out = []
+    for f in sorted(Path(root).rglob("session.json")):
+        if filters:
+            meta = json.loads(f.read_text(encoding="utf-8"))
+            if any(meta.get(k) != v for k, v in filters.items()):
+                continue
+        out.append(f.parent)
+    return out
+
+
+def load_continuous(session_dir: str | Path) -> dict:
+    """Señal continua: eeg (n, 8) µV, accelerometer, gyroscope, battery,
+    first_sample_index (mismo índice que markers.csv), sample_rate, channels."""
+    with np.load(Path(session_dir) / "continuous.npz") as z:
+        out = {k: z[k] for k in z.files}
+    for k in ("first_sample_index", "sample_rate"):
+        out[k] = int(out[k])
+    out["channels"] = [str(c) for c in out["channels"]]
+    return out
+
+
 def load_session(session_dir: str | Path) -> tuple[dict, list[dict], dict[int, np.ndarray]]:
     """(meta validado, filas de markers.csv, {índice: ventana cruda})."""
     d = Path(session_dir)

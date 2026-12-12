@@ -3,7 +3,18 @@ data_logger.py — Registro de sesiones con el esquema de neurolock/session_sche
 
 Una sesión = un bloque del paradigma (enrolamiento o autenticación):
 
-    logs/<session_id>/session.json, markers.csv, epochs.npz, summary.txt
+    logs/
+      index.csv                               una fila por bloque (para filtrar rápido)
+      <sujeto>/S<n>/<YYYYmmdd_HHMMSS>_<block_type>/
+          session.json   metadatos, calidad, decisión
+          markers.csv    un estímulo por fila
+          epochs.npz     ventana cruda por estímulo (reanálisis)
+          continuous.npz señal continua del bloque: 8 EEG + acelerómetro,
+                         giroscopio y batería, desde PRE_CONTINUOUS_S antes del
+                         primer estímulo hasta el final de la última época
+          eeg.csv        lo mismo, solo 8 canales EEG + estímulo, legible
+                         en una hoja de cálculo
+          summary.txt
 
 Uso:
     log = SessionLogger("P01", session_number=2, block_type="genuine")   # antes del escaneo
@@ -30,10 +41,13 @@ logger = logging.getLogger(__name__)
 LOG_DIR = Path(__file__).resolve().parents[1] / "logs"
 
 PRE_SCAN_QUALITY_S = 4      # segundos de señal antes del primer estímulo para la calidad
+PRE_CONTINUOUS_S = 10       # segundos previos al primer estímulo en el registro continuo
+INDEX_FIELDS = ["session_id", "subject_id", "session_number", "block_type", "started_at",
+                "quality", "decision", "method", "path"]
 
 
-def _session_id() -> str:
-    return datetime.now().strftime("%Y%m%d_%H%M%S_%f")[:-3]
+def _timestamp() -> str:
+    return datetime.now().strftime("%Y%m%d_%H%M%S")
 
 
 class SessionLogger:
@@ -49,8 +63,16 @@ class SessionLogger:
         self.subject_id = subject_id
         self.session_number = int(session_number)
         self.block_type = block_type
-        self.session_id = session_id or _session_id()
-        self._dir = (log_dir or LOG_DIR) / self.session_id
+        self._root = log_dir or LOG_DIR
+        folder = f"{_timestamp()}_{block_type}"
+        rel = Path(subject_id) / f"S{self.session_number}" / folder
+        n = 2
+        while (self._root / rel).exists():            # two blocks in the same second
+            rel = rel.with_name(f"{folder}_{n}")
+            n += 1
+        self._rel = rel
+        self.session_id = session_id or f"{subject_id}_S{self.session_number}_{rel.name}"
+        self._dir = self._root / rel
         self._started_at = schema.utc_now()
 
     @property
@@ -73,8 +95,12 @@ class SessionLogger:
         self._dir.mkdir(parents=True, exist_ok=True)
         self._write_markers(records)
         self._write_epochs(records)
+        cont = self._write_continuous(engine, records)
+        if cont:
+            meta["continuous"] = cont
         (self._dir / "session.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
         self._write_summary(meta)
+        self._append_index(meta)
         logger.info("Session saved: %s (%s, %s, S%d)", self._dir, self.subject_id,
                     self.block_type, self.session_number)
         return self._dir
@@ -179,6 +205,55 @@ class SessionLogger:
                   for i, r in enumerate(records) if r.get("raw") is not None}
         arrays["pre_samples"] = np.array(BASELINE_SAMPLES)
         np.savez_compressed(self._dir / "epochs.npz", **arrays)
+
+    def _write_continuous(self, engine, records) -> Optional[dict]:
+        """Señal continua del bloque (revisión de calidad, otros análisis).
+        Mismo índice de muestra que markers.csv (buffer_index)."""
+        from neurolock.brain_engine import BUFFER_SAMPLES, CHANNEL_NAMES, SAMPLE_RATE
+        from neurolock.signal_processing import EPOCH_SAMPLES
+        idx = [r["marker"].buffer_index for r in records if r.get("marker") is not None]
+        if engine is None or not idx:
+            return None
+        buf = engine.buffer
+        oldest = max(0, buf.total_written - BUFFER_SAMPLES)
+        start = max(oldest, idx[0] - PRE_CONTINUOUS_S * SAMPLE_RATE)
+        end = min(buf.total_written, idx[-1] + EPOCH_SAMPLES)
+        pkt = buf.read_from(start, end - start) if end > start else None
+        if pkt is None:
+            logger.warning("Continuous signal not available in the buffer")
+            return None
+        np.savez_compressed(self._dir / "continuous.npz", eeg=pkt.eeg,
+                            accelerometer=pkt.accelerometer, gyroscope=pkt.gyroscope,
+                            battery=pkt.battery, first_sample_index=np.array(start),
+                            sample_rate=np.array(SAMPLE_RATE), channels=np.array(CHANNEL_NAMES))
+        stim = {r["marker"].buffer_index: r for r in records if r.get("marker") is not None}
+        with open(self._dir / "eeg.csv", "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["sample_index", "time_s", *CHANNEL_NAMES, "stimulus", "is_target"])
+            for i, row in enumerate(pkt.eeg):
+                s = start + i
+                r = stim.get(s)
+                w.writerow([s, f"{(s - idx[0]) / SAMPLE_RATE:.4f}", *(f"{v:.3f}" for v in row),
+                            r["image_id"] if r else "", int(bool(r["is_target"])) if r else ""])
+        return {"first_sample_index": int(start), "n_samples": int(end - start),
+                "pre_first_stimulus_s": (idx[0] - start) / SAMPLE_RATE,
+                "files": ["continuous.npz", "eeg.csv"],
+                "time_note": "eeg.csv time_s = (sample_index - first stimulus) / sample_rate"}
+
+    def _append_index(self, meta: dict) -> None:
+        path = self._root / "index.csv"
+        new = not path.exists()
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=INDEX_FIELDS)
+            if new:
+                w.writeheader()
+            w.writerow({"session_id": meta["session_id"], "subject_id": meta["subject_id"],
+                        "session_number": meta["session_number"],
+                        "block_type": meta["block_type"], "started_at": meta["started_at"],
+                        "quality": meta["quality"]["verdict"],
+                        "decision": meta["result"]["decision"],
+                        "method": meta["result"].get("method", ""),
+                        "path": self._rel.as_posix()})
 
     def _write_summary(self, meta: dict) -> None:
         res, q = meta["result"], meta["quality"]

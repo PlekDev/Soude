@@ -29,6 +29,7 @@ from neurolock.brain_engine import (
 from neurolock.filters import build_bandpass_sos, build_notch_sos
 from neurolock.signal_processing import (
     AuthenticationPipeline,
+    BASELINE_SAMPLES,
     OnlineFilter,
     filter_epoch,
     EPOCH_DURATION_S,
@@ -240,6 +241,26 @@ def test_full_pipeline():
             log = SessionLogger("TEST", 1, "genuine", log_dir=Path(tmp))
             log.save(pipeline, cfg, engine=engine, result=result)
             again = reanalyze(log.session_dir)
+            # Layout logs/<subject>/S<n>/<date>_<type>/ + index.csv
+            rel = log.session_dir.relative_to(tmp)
+            assert rel.parts[:2] == ("TEST", "S1") and rel.name.endswith("_genuine")
+            index = (Path(tmp) / "index.csv").read_text().splitlines()
+            assert len(index) == 2 and rel.as_posix() in index[1]
+            # Continuous signal shares the marker sample index: the stored
+            # window of every stimulus is a slice of it.
+            import csv as _csv
+            from neurolock.session_schema import load_continuous, load_session
+            cont = load_continuous(log.session_dir)
+            _, rows, raws = load_session(log.session_dir)
+            assert cont["eeg"].shape[1] == 8 and cont["accelerometer"].shape[1] == 3
+            for i in (0, len(rows) // 2):
+                if i in raws:
+                    k = int(rows[i]["buffer_index"]) - BASELINE_SAMPLES - cont["first_sample_index"]
+                    assert np.array_equal(cont["eeg"][k:k + len(raws[i])], raws[i])
+            with open(log.session_dir / "eeg.csv") as f:
+                table = list(_csv.DictReader(f))
+            assert len(table) == len(cont["eeg"])
+            assert sum(1 for r in table if r["stimulus"]) == len(rows)
         assert again.decision == result.decision
         assert again.delta_uv == result.delta_uv and again.n_target == result.n_target
         ok("Live session reanalysed from its log: identical result")

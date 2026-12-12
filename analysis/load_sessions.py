@@ -148,8 +148,12 @@ def load_all_sessions(logs_dir: str | Path = "logs",
     labels = _load_labels(labels_path)
 
     rows = []
-    for session_dir in sorted(logs_dir.iterdir()):
-        if not session_dir.is_dir() or "20260907" <= session_dir.name[:8] <= "20260910":
+    # Sesiones con esquema: logs/<sujeto>/S<n>/<fecha>_<tipo>/ (cualquier
+    # profundidad); formato anterior: logs/<id>/auth_result.json.
+    dirs = sorted({p.parent for p in logs_dir.rglob("session.json")} |
+                  {p.parent for p in logs_dir.rglob("auth_result.json")})
+    for session_dir in dirs:
+        if "20260907" <= session_dir.name[:8] <= "20260910":
             # Sesiones CNIB de septiembre 2026 (20260907–20260910): etiquetas
             # genuine/impostor incorrectas, excluidas de todo análisis.
             continue

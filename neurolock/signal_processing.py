@@ -71,6 +71,8 @@ class AuthResult:
     log_lr: Optional[float] = None # accumulated log-likelihood ratio (sprt only)
     n_evidence_epochs: int = 0     # password epochs used until the SPRT stopped
     n_epochs_seen: int = 0         # stimuli presented until the SPRT stopped (decision time)
+    id_score: Optional[float] = None       # identity factor (K + ID), if the template has it
+    id_threshold: Optional[float] = None
     n_rejected: int = 0            # epochs lost to artifacts / unavailable
     b_score: Optional[float] = None      # identity similarity vs. template (sprt+template)
     b_threshold: Optional[float] = None
@@ -522,7 +524,15 @@ class AuthenticationPipeline:
             f"{sprt.n_evidence_epochs} password epochs; ΔP300={delta:.2f} µV"
         )
         method = "sprt"
-        b_score = b_thr = None
+        b_score = b_thr = id_score = id_thr = None
+        identity = getattr(self._template, "identity", None)
+        if identity is not None:
+            # Primary system K + ID (docs/PlanAnalisis.md §9.1): K must accept
+            # AND the identity score must reach the participant's S1 threshold.
+            id_score = identity.score_epochs(self._ordered)
+            id_thr = identity.threshold
+            if decision == ACCEPT and id_score < id_thr:
+                decision = REJECT
         if self._template is not None:
             # Identity factor (B), computed over the whole session.  By default
             # it is ADVISORY (logged, no veto).  In the simulation
@@ -535,11 +545,14 @@ class AuthenticationPipeline:
             b_score = compare(difference_wave(self._ordered), self._template.diff_template)
             b_thr = self._template.b_threshold
             veto = self.b_veto
-            method = "sprt+template" if veto else "sprt+template(advisory)"
+            base = "sprt+id" if identity is not None else "sprt"
+            method = f"{base}+template" if veto else f"{base}+template(advisory)"
             if veto and decision == ACCEPT and b_score < b_thr:
                 decision = REJECT
+            ident = (f"; ID={id_score:+.2f} (threshold {id_thr:+.2f})"
+                     if identity is not None else "; no identity factor (K only)")
             msg = (f"{decision} — K: SPRT {sprt.state} (log LR={sprt.log_lr:.2f}, "
-                   f"{sprt.n_evidence_epochs} epochs); B={b_score:.3f} "
+                   f"{sprt.n_evidence_epochs} epochs){ident}; B={b_score:.3f} "
                    f"(threshold {b_thr:.3f}{'' if veto else ', advisory'}); ΔP300={delta:.2f} µV")
         logger.info("Auth result: %s", msg)
         return AuthResult(
@@ -561,6 +574,8 @@ class AuthenticationPipeline:
             n_rejected=self._n_rejected,
             b_score=b_score,
             b_threshold=b_thr,
+            id_score=id_score,
+            id_threshold=id_thr,
         )
 
     def assess_quality(self, expected_markers: Optional[int] = None):

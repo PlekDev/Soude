@@ -13,7 +13,9 @@ analysis/evaluate.py:
   K-thr   mismo LDA; puntuación = suma de LLR (recortado) sobre las épocas
           contraseña; umbral PROPIO del participante fijado con S1
   K+ID    K (SPRT) Y un clasificador de identidad: épocas objetivo propias vs
-          épocas objetivo de otros participantes (modelo de fondo); umbral S1
+          épocas objetivo de otros participantes (modelo de fondo); umbral S1.
+          ELEGIDO como sistema principal: implementado en neurolock/identity.py,
+          que este script usa directamente
   K-bg    un solo LDA: positivos = objetivo propias; negativos = no-objetivo
           propias + objetivo de otros; umbral S1
 
@@ -48,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from evaluate import bootstrap, compute_metrics, load_study, roc, _ci, _pct  # noqa: E402
 from neurolock.decision import SPRTConfig, extract_features, run_sprt  # noqa: E402
+from neurolock.identity import BackgroundSet, fit_identity  # noqa: E402
 from neurolock.quality import OK  # noqa: E402
 from neurolock.session_schema import enrollment_block  # noqa: E402
 
@@ -112,6 +115,15 @@ class Models:
         participantes fuera del fondo y del conjunto de impostores."""
         key = (kind, subj, frozenset(exclude))
         if key in self._cache:
+            return self._cache[key]
+        if kind == "ID":
+            # the product's implementation (neurolock/identity.py), not a copy
+            bg = BackgroundSet({s: [b.X[b.t] for b in bl] for s, bl in self.s1.items()})
+            # exploratory: any background size (the product requires
+            # MIN_BACKGROUND_SUBJECTS, and analysis/evaluate.py keeps that rule)
+            m = fit_identity([(b.X, b.t) for b in self.s1[subj]], bg, subj, exclude,
+                             min_subjects=1)
+            self._cache[key] = ((m.classifier.weights, m.classifier.bias), m.threshold)
             return self._cache[key]
         ex = frozenset(exclude) | {subj}
         own = self.s1[subj]

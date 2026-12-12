@@ -53,7 +53,7 @@ Lo que ya hace el software en el commit congelado. Cada `session.json` guarda es
 |---|---|
 | Baseline: regla de amplitud (ΔP300 ≥ 1,5 µV y ≥ 1,5 × σ previo) | referencia de H2 |
 | K: clasificador + SPRT | factor de conocimiento |
-| **Sistema principal: por decidir (§9.1)** | prueba de H2 |
+| **Sistema principal: K + ID** (decidido, §9.1) | prueba de H2 |
 | Los demás de §9.1 | análisis secundario, rotulado así |
 
 ## 5. Umbrales sin fuga de información
@@ -96,7 +96,7 @@ Lo que ya hace el software en el commit congelado. Cada `session.json` guarda es
 
 Las cifras de esta sección vienen de **dos cohortes simuladas** de 20 participantes, con el protocolo de la §2 y las semillas 0 y 1. Dicen si un método funciona *si* las personas difieren como supone el simulador (latencia, topografía, N2 y ruido provisional); no son resultados del sistema.
 
-### 9.1. Sistema principal para H2
+### 9.1. Sistema principal para H2 — **decidido: K + ID**
 
 | Variante | FRR | FAR-T1 | FAR-T2 |
 |---|---|---|---|
@@ -113,7 +113,13 @@ Comandos: `analysis/identity_experiment.py` y `analysis/evaluate.py` sobre `simu
 - K + ID es lo único que baja mucho el FAR-T2 (AUC del puntaje ID frente a T2: 0,90, contra 0,80–0,84 de K), pero con el umbral de igual error de S1 rechaza a 4 o 5 de cada 10 genuinos. El umbral fijado dentro de S1 es optimista porque no ve la variación entre días.
 - K-bg queda **descartado** como principal: acepta impostores ingenuos, porque deja de exigir el factor de conocimiento.
 
-**Propuesta:** sistema principal **K + ID**, con B y K-bg como secundarios. El identificador pasa del experimento al producto (enrolamiento, plantilla cifrada y app) antes de congelar. Requiere guardar en la plantilla un modelo de fondo derivado de los S1 de otros participantes, lo que también se declara en SECURITY.md y en el consentimiento si aplica: es información derivada del EEG de terceros.
+**Decisión (2026-12-12):** sistema principal **K + ID**; K y K + B se reportan como secundarios y K-bg queda como análisis exploratorio. Integrado en:
+- `neurolock/identity.py` (modelo, umbral de igual error en S1, conjunto de fondo cifrado);
+- la plantilla cifrada (formato v3; las v2 siguen cargando y deciden solo con K);
+- el enrolamiento (`tools/enroll.py` y la app, con `tools/build_background.py`) y la decisión en línea;
+- `analysis/evaluate.py`, donde es el sistema de H2. El atacante de cada intento se excluye del fondo y del umbral; un participante necesita 5 otros en el fondo.
+
+`analysis/identity_experiment.py` usa la misma implementación; en la cohorte simulada 0 ambos scripts dan las mismas cifras (FRR 50,6 %, FAR-T1 0 %, FAR-T2 8,5 %) y la reducción de H2 es de +39,5 puntos [25,2–54,5]. SECURITY.md declara el uso de información derivada del EEG de terceros. **Pendiente:** declararlo también en el consentimiento informado (`docs/ProtocoloSoude.md`), que no se modificó.
 
 ### 9.2. Punto de operación de ID
 
@@ -130,7 +136,7 @@ Hoy B es informativo (`SOUDE_B_VETO`). Si el principal es K + ID, B queda solo c
 
 ### 9.4. Tamaño de muestra
 
-Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (estimación puntual: su IC se calculará cuando K + ID esté integrado en `evaluate.py`). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
+Con 20 participantes simulados, la mitad del ancho del IC 95 % fue de ±13–16 puntos para el FRR (K y K + ID) y de ±4–5 para el FAR-T2 de K + ID. Con 30 se reducirían en torno a un 18 % (√(20/30)). Para H2, la diferencia baseline − K + ID fue de 23 y 40 puntos en las dos cohortes (en la cohorte 0, con K + ID ya en `evaluate.py`: +39,5 puntos [25,2–54,5]). No se hizo un cálculo formal de potencia: si se quiere, se repite la simulación con efectos menores. **Propuesta:** 20 como mínimo para el análisis confirmatorio (meta del protocolo); 30 si el calendario lo permite, sin cambiar el análisis.
 
 ### 9.5. Tolerancias de la compuerta
 

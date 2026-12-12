@@ -31,7 +31,7 @@ def test_k_matches_the_evaluation(cohort, tmp_path):
         assert ex[key] == pytest.approx(ev[key]), key
 
 
-def test_attacker_excluded_from_background_and_threshold():
+def test_attacker_excluded_from_background_and_threshold(monkeypatch):
     rng = np.random.default_rng(0)
 
     def blk(shift):
@@ -40,15 +40,19 @@ def test_attacker_excluded_from_background_and_threshold():
         b.t = np.r_[np.ones(8, bool), np.zeros(32, bool)]
         return b
 
+    from neurolock.identity import BackgroundSet
     s1 = {s: [blk(k), blk(k), blk(k)] for k, s in enumerate("ABCD")}
     m = ie.Models(s1)
     seen = []
-    orig = m._bg
-    m._bg = lambda ex: (seen.append(set(ex)), orig(ex))[1]
+    orig = BackgroundSet.targets
+    monkeypatch.setattr(BackgroundSet, "targets",
+                        lambda self, exclude=(): (seen.append(set(exclude)),
+                                                  orig(self, exclude))[1])
     m.get("ID", "A", exclude={"C"})
     # every background used for A's model and threshold left out A and the attacker C
     assert seen and all({"A", "C"} <= ex for ex in seen)
-    assert m._bg(frozenset({"A", "C"})).shape[0] == 2 * 3 * 8      # B and D targets only
+    bg = BackgroundSet({s: [b.X[b.t] for b in bl] for s, bl in s1.items()})
+    assert orig(bg, {"A", "C"}).shape[0] == 2 * 3 * 8                # B and D targets only
 
 
 def test_thresholds_use_s1_only(cohort):

@@ -92,12 +92,17 @@ class EpochClassifier:
         return self.weights is not None
 
     def fit(self, epochs: Sequence[np.ndarray], is_target: Sequence[bool]) -> "EpochClassifier":
+        X = np.stack([extract_features(e) for e in epochs])
+        return self.fit_features(X, is_target)
+
+    def fit_features(self, X: np.ndarray, is_target: Sequence[bool]) -> "EpochClassifier":
+        """Same as fit() on precomputed feature vectors (n, n_features)."""
         from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 
         y = np.asarray(is_target, dtype=int)
         if len(np.unique(y)) != 2:
             raise ValueError("Training needs both target and non-target epochs")
-        X = np.stack([extract_features(e) for e in epochs])
+        X = np.asarray(X, dtype=np.float64)
 
         lda = LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")
         lda.fit(X, y)
@@ -113,6 +118,12 @@ class EpochClassifier:
         self.meta = {"n_train_target": int(y.sum()),
                      "n_train_nontarget": int((1 - y).sum())}
         return self
+
+    def llr_features(self, X: np.ndarray) -> np.ndarray:
+        """LLR of precomputed feature vectors (n, n_features)."""
+        if not self.is_fitted:
+            raise RuntimeError("EpochClassifier is not fitted")
+        return np.asarray(X, dtype=np.float64) @ self.weights + self.bias
 
     def llr(self, epoch: np.ndarray) -> float:
         if not self.is_fitted:

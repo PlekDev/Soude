@@ -59,6 +59,7 @@ El modo investigación **sí guarda EEG** (lo exige el análisis), y el modo des
 |---|---|---|---|
 | Identidad | Nombre, correo, tabla de enlace código↔persona | Volumen cifrado independiente, otra clave, otro medio | [P] (procedimiento), fuera del software |
 | Biometría | Plantillas, parámetros de modelo | Almacén cifrado de Soude | [P] |
+| Fondo de identidad | Características (medias de 50 ms × 8 canales) de las épocas objetivo de S1 de **otros** participantes, por pseudónimo | `data/background.bkg`, cifrado AES-256-GCM con la clave de plantillas, fuera del repositorio | [P] |
 | Sesión | EEG, marcadores, calidad, decisiones | `SOUDE_DATA_DIR` (volumen cifrado, **fuera del repositorio**) | [P] |
 | Análisis | Tablas y figuras agregadas | Repositorio, solo resultados agregados o sintéticos | [P] |
 
@@ -99,6 +100,10 @@ Bloqueo tras intentos fallidos consecutivos (límite por usuario y ventana de ti
 - La lista de imágenes objetivo se guarda **cifrada**, no hasheada, porque el sistema necesita conocer cuáles son para etiquetar épocas. Se descifra solo en memoria durante la sesión. [P]
 - La plantilla biométrica se guarda cifrada y se descifra en memoria solo durante la comparación. Un hash no sirve aquí, porque la comparación biométrica es por similitud y no por igualdad exacta. [P]
 - Ni el secreto ni la plantilla aparecen en registros de depuración ni en mensajes de error. [P]
+- **Factor de identidad (K + ID).** Cada plantilla incluye un modelo lineal entrenado contra las respuestas de otros participantes. Por eso:
+  - el modelo guardado en la plantilla es información derivada del EEG de terceros, aunque no permite reconstruir sus señales;
+  - el conjunto de fondo sí contiene características por participante: se cifra, no sale de `data/`, y se reconstruye sin un participante que retire su consentimiento (las plantillas enroladas con él se re-enrolan o se marcan);
+  - esto debe declararse en el consentimiento informado (pendiente de actualizar el protocolo). [P]
 - Protección de plantilla con biometría cancelable o comparación en dominio cifrado. [F]
 - Actualización de plantilla por *drift*. [E/F]
 
@@ -167,6 +172,7 @@ Cada control [P] debe tener una prueba o un procedimiento comprobable:
 | Control | Estado |
 |---|---|
 | Cifrado de plantilla y objetivos (AES-256-GCM), clave externa | [P] |
+| Factor de identidad (K + ID) con conjunto de fondo cifrado | [P] |
 | Pseudonimización y separación de dominios | [P] |
 | Compuerta de calidad y rechazo seguro | [P] |
 | Validación de stream, jitter, secuencia aleatoria, detección de duplicados | [P] |

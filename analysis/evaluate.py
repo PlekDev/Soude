@@ -46,6 +46,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock.biometrics import enroll  # noqa: E402
+from neurolock.identity import BackgroundSet, block_features, fit_identity  # noqa: E402
 from neurolock.decision import ACCEPT  # noqa: E402
 from neurolock.quality import OK, expected_markers  # noqa: E402
 from neurolock.session_schema import (  # noqa: E402
@@ -55,8 +56,10 @@ from neurolock.signal_processing import AuthenticationPipeline  # noqa: E402
 
 logger = logging.getLogger("evaluate")
 
-SYSTEMS = {"baseline": "baseline_accept", "K": "k_accept", "K+B": "kb_accept"}
-SCORES = {"baseline": "delta_uv", "K": "log_lr", "B": "b_score"}
+PRIMARY = "K+ID"                 # sistema principal (docs/PlanAnalisis.md §9.1)
+SYSTEMS = {"baseline": "baseline_accept", "K": "k_accept", "K+B": "kb_accept",
+           "K+ID": "kid_accept"}
+SCORES = {"baseline": "delta_uv", "K": "log_lr", "B": "b_score", "ID": "id_score"}
 EXCLUDED_DATES = ("2026-09-07", "2026-09-10")   # CNIB: genuine/impostor labels wrong
 
 
@@ -118,12 +121,13 @@ def load_study(root: Path) -> tuple[dict[str, list[Path]], list[AuthBlock], list
 def build_templates(enroll_dirs: dict[str, list[Path]], n_blocks: Optional[int] = None):
     """Plantilla por participante con sus bloques S1 válidos (los primeros
     n_blocks si se indica).  None = fallo de enrolamiento (FTE)."""
-    templates, info = {}, {}
+    templates, info, own = {}, {}, {}
     for subj, dirs in sorted(enroll_dirs.items()):
         all_blocks = [enrollment_block(d) for d in sorted(dirs)]
         good = [b for b in all_blocks if not b.quality_problem()]
         if n_blocks is not None:
             good = good[:n_blocks]
+        own[subj] = [block_features(b.epochs) for b in good]
         targets = sorted({int(r["image_id"]) for r in
                           csv.DictReader(open(sorted(dirs)[0] / "markers.csv"))
                           if r["is_target"] == "1"})
@@ -135,7 +139,31 @@ def build_templates(enroll_dirs: dict[str, list[Path]], n_blocks: Optional[int] 
         except ValueError as exc:
             templates[subj] = None
             info[subj] = {"blocks": len(all_blocks), "used": 0, "error": str(exc)}
-    return templates, info
+    return templates, info, IdentityProvider(
+        {s: f for s, f in own.items() if templates.get(s) is not None})
+
+
+class IdentityProvider:
+    """Modelos de identidad (K + ID) para la evaluación: fondo = S1 de los
+    demás participantes del estudio; el atacante de cada intento se excluye
+    del fondo y del umbral (no estaba en la base de datos)."""
+
+    def __init__(self, own: dict[str, list]):
+        self.own = own
+        self.background = BackgroundSet({s: [X[t] for X, t in f] for s, f in own.items()})
+        self._cache: dict = {}
+
+    def get(self, owner: str, attacker: str = ""):
+        exclude = frozenset({attacker}) if attacker and attacker != owner else frozenset()
+        key = (owner, exclude)
+        if key not in self._cache:
+            try:
+                self._cache[key] = fit_identity(self.own[owner], self.background, owner, exclude)
+            except (ValueError, KeyError) as exc:
+                logger.warning("No identity model for %s (excluding %s): %s",
+                               owner, set(exclude), exc)
+                self._cache[key] = None
+        return self._cache[key]
 
 
 # ── Intentos ──────────────────────────────────────────────────────────────────
@@ -149,7 +177,7 @@ def _truncated(b: AuthBlock, reps: int) -> AuthenticationPipeline:
 
 
 def score_attempts(blocks: list[AuthBlock], templates: dict, reps: Optional[int] = None,
-                   soa_s: float = 0.575) -> list[dict]:
+                   soa_s: float = 0.575, identity: Optional[IdentityProvider] = None) -> list[dict]:
     rows = []
     for b in blocks:
         base = b.pipe if reps is None else _truncated(b, reps)
@@ -163,6 +191,7 @@ def score_attempts(blocks: list[AuthBlock], templates: dict, reps: Optional[int]
                              "fta": True, "verdict": verdict})
             continue
         br = base.evaluate()                                # baseline: no template
+        X, t = block_features(base.get_epochs_in_order())
         claims = [(kind, b.subject)]
         if kind == "genuine":
             claims += [("T2", other) for other in templates if other != b.subject]
@@ -174,8 +203,15 @@ def score_attempts(blocks: list[AuthBlock], templates: dict, reps: Optional[int]
                 logger.warning("password mismatch %s vs template %s: skipped", b.path, owner)
                 continue
             r = base.with_template(tpl, b_veto=True).evaluate()
+            attacker = b.subject if k != "T1" else b.impostor_id
+            idm = identity.get(owner, attacker) if identity else None
+            id_score = idm.score(X, t) if idm else None
             rows.append({**common, "kind": k, "claimed": owner,
-                         "attacker": b.subject if k != "T1" else b.impostor_id,
+                         "attacker": attacker,
+                         "id_score": id_score,
+                         "id_threshold": idm.threshold if idm else None,
+                         "kid_accept": (r.sprt_state == ACCEPT and id_score >= idm.threshold)
+                         if idm else None,
                          "fta": False, "verdict": OK,
                          "baseline_accept": br.decision == ACCEPT,
                          "k_accept": r.sprt_state == ACCEPT,
@@ -216,10 +252,12 @@ def compute_metrics(rows: list[dict], counts: Optional[dict] = None,
     for k in ("genuine", "T1", "T2"):                     # unweighted attempt counts
         out[f"n/{k}"] = int(((kind == k) & ~fta).sum())
     for name, col in (systems or SYSTEMS).items():
-        acc = np.array([bool(r.get(col)) for r in rows], float)
+        # None = system not available for that attempt (e.g. no identity
+        # model): left out of that system's rates, never counted as a reject.
+        acc = np.array([np.nan if r.get(col) is None else float(r[col]) for r in rows])
         for k, label, f in (("genuine", "FRR", lambda a: 1 - a), ("T1", "FAR_T1", None),
                             ("T2", "FAR_T2", None)):
-            m = (kind == k) & ~fta
+            m = (kind == k) & ~fta & np.isfinite(acc)
             v = _wmean(acc[m], w[m])
             out[f"{name}/{label}"] = f(v) if f else v
     sysmap = systems or SYSTEMS
@@ -333,7 +371,7 @@ def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simu
           f"| System | FRR (n={metrics['n/genuine']}) | FAR T1 naive (n={metrics['n/T1']}) | "
           f"FAR T2 informed (n={metrics['n/T2']}) |", "|---|---|---|---|"]
     for s in SYSTEMS:
-        L.append(f"| {s} | " + " | ".join(
+        L.append(f"| {s}{' (primary)' if s == PRIMARY else ''} | " + " | ".join(
             _pct(metrics[f"{s}/{m}"]) + _ci(ci.get(f"{s}/{m}")) for m in ("FRR", "FAR_T1", "FAR_T2"))
             + " |")
     L += ["", f"FTA (RETRY/ABORT, genuine + T1 blocks): {_pct(metrics['FTA'])}{_ci(ci.get('FTA'))}", "",
@@ -346,11 +384,13 @@ def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simu
               f"p = {h1['p']:.2g}" if h1 and h1.get("p") == h1.get("p") else
               f"not computable (n = {h1['n'] if h1 else 0} participants with both conditions)")),
           "",
-          "H2 — reduction of FAR-T2 against the amplitude rule (participant-bootstrap 95 % CI; "
-          "supported if the interval excludes 0): " + " · ".join(
+          f"H2 — reduction of FAR-T2 against the amplitude rule, primary system {PRIMARY} "
+          "(participant-bootstrap 95 % CI; supported if the interval excludes 0): "
+          f"{100 * metrics[f'{PRIMARY}/dFAR_T2_vs_baseline']:+.1f} pts"
+          + _ci(ci.get(f"{PRIMARY}/dFAR_T2_vs_baseline")) + ".  Secondary: " + " · ".join(
               f"{s} {100 * metrics[f'{s}/dFAR_T2_vs_baseline']:+.1f} pts"
               + _ci(ci.get(f"{s}/dFAR_T2_vs_baseline"))
-              for s in SYSTEMS if s != "baseline"), "",
+              for s in SYSTEMS if s not in ("baseline", PRIMARY)), "",
           "## Score separation (optimistic: threshold chosen on test data)", "",
           "| Score | AUC vs T1 | EER vs T1 | AUC vs T2 | EER vs T2 |", "|---|---|---|---|---|"]
     for name in SCORES:
@@ -361,11 +401,11 @@ def write_report(out: Path, rows, metrics, ci, rocs, sens, tpl_info, notes, simu
           "Rates over the blocks that passed the quality gate; n = genuine / T2 attempts. "
           "With fewer repetitions many blocks fail the minimum of valid epochs per class "
           "(see FTA), so small-n rates are unreliable.", "",
-          "| Condition | K FRR | K FAR T2 | K+B FRR | K+B FAR T2 | FTA | n |",
+          "| Condition | K FRR | K FAR T2 | K+ID FRR | K+ID FAR T2 | FTA | n |",
           "|---|---|---|---|---|---|---|"]
     for cond, m in sens.items():
         L.append(f"| {cond} | {_pct(m.get('K/FRR', np.nan))} | {_pct(m.get('K/FAR_T2', np.nan))} | "
-                 f"{_pct(m.get('K+B/FRR', np.nan))} | {_pct(m.get('K+B/FAR_T2', np.nan))} | "
+                 f"{_pct(m.get('K+ID/FRR', np.nan))} | {_pct(m.get('K+ID/FAR_T2', np.nan))} | "
                  f"{_pct(m.get('FTA', np.nan))} | {m.get('n/genuine', 0)} / {m.get('n/T2', 0)} |")
     L += ["", "Figures: `roc_T2.png`, `roc_T1.png`. Every attempt: `attempts.csv`."]
     if notes:
@@ -381,7 +421,7 @@ def plot_rocs(out: Path, rocs: dict) -> None:
     except ImportError:
         logger.warning("matplotlib not installed: no figures")
         return
-    colors = {"baseline": "#7f7f7f", "K": "#1f77b4", "B": "#d62728"}
+    colors = {"baseline": "#7f7f7f", "K": "#1f77b4", "B": "#d62728", "ID": "#2ca02c"}
     for imp in ("T1", "T2"):
         fig, ax = plt.subplots(figsize=(4.5, 4.5))
         for name in SCORES:
@@ -405,8 +445,8 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
     enroll_dirs, blocks, notes = load_study(root)
     if not enroll_dirs:
         raise SystemExit(f"No S1 enrollment sessions under {root}")
-    templates, tpl_info = build_templates(enroll_dirs)
-    rows = score_attempts(blocks, templates)
+    templates, tpl_info, ident = build_templates(enroll_dirs)
+    rows = score_attempts(blocks, templates, identity=ident)
     if not any(not r["fta"] for r in rows):
         fte = {k: v.get("error", "") for k, v in tpl_info.items() if "error" in v}
         raise SystemExit(f"No scorable attempts under {root} "
@@ -420,15 +460,17 @@ def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
     if sensitivity:
         for reps in (1, 2, 3, 4):
             sens[f"{reps} repetitions / decision"] = compute_metrics(
-                score_attempts(blocks, templates, reps=reps))
+                score_attempts(blocks, templates, reps=reps, identity=ident))
         sens["5 repetitions / decision (main)"] = metrics
         n_min = min((i["used"] for i in tpl_info.values() if i["used"]), default=0)
         for nb in range(2, n_min):
-            tpl_nb, _ = build_templates(enroll_dirs, n_blocks=nb)
-            sens[f"{nb} enrollment blocks"] = compute_metrics(score_attempts(blocks, tpl_nb))
+            tpl_nb, _, ident_nb = build_templates(enroll_dirs, n_blocks=nb)
+            sens[f"{nb} enrollment blocks"] = compute_metrics(
+                score_attempts(blocks, tpl_nb, identity=ident_nb))
 
     fields = ["kind", "claimed", "attacker", "session", "fta", "verdict", "baseline_accept",
-              "k_accept", "kb_accept", "delta_uv", "log_lr", "b_score", "b_threshold",
+              "k_accept", "kb_accept", "kid_accept", "delta_uv", "log_lr", "b_score",
+              "b_threshold", "id_score", "id_threshold",
               "sprt_state", "decision_time_s", "block"]
     with open(out / "attempts.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fields, extrasaction="ignore")

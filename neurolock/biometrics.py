@@ -40,7 +40,10 @@ import struct
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import TYPE_CHECKING, Optional, Sequence
+
+if TYPE_CHECKING:
+    from neurolock.identity import IdentityModel
 
 import numpy as np
 
@@ -51,7 +54,8 @@ from neurolock.decision import (
 
 logger = logging.getLogger(__name__)
 
-TEMPLATE_FORMAT_VERSION = 2      # v2: B restricted to the P300 window
+TEMPLATE_FORMAT_VERSION = 3      # v3: identity model (K + ID); v2 still readable
+_READABLE_VERSIONS = (2, 3)
 MIN_ENROLL_BLOCKS = 2            # bloques válidos necesarios (CV por bloque)
 MIN_BLOCK_EPOCHS = 5             # épocas limpias mínimas por clase y bloque
 MAX_BLOCK_REJECTED_FRACTION = 0.5
@@ -99,6 +103,7 @@ class BiometricTemplate:
     b_threshold: float
     created_at: float = field(default_factory=time.time)
     meta: dict = field(default_factory=dict)
+    identity: Optional["IdentityModel"] = None   # None: K only (no background yet / v2)
 
     def to_dict(self) -> dict:
         clf = self.classifier
@@ -112,13 +117,16 @@ class BiometricTemplate:
             "b_threshold": self.b_threshold,
             "created_at": self.created_at,
             "meta": self.meta,
+            "identity": self.identity.to_dict() if self.identity else None,
         }
 
     @classmethod
     def from_dict(cls, d: dict) -> "BiometricTemplate":
-        if d.get("format_version") != TEMPLATE_FORMAT_VERSION:
+        if d.get("format_version") not in _READABLE_VERSIONS:
             raise ValueError(f"Unsupported template format: {d.get('format_version')}")
+        from neurolock.identity import IdentityModel
         c = d["classifier"]
+        ident = d.get("identity")
         return cls(
             subject_id=d["subject_id"],
             target_ids=[int(t) for t in d["target_ids"]],
@@ -128,6 +136,7 @@ class BiometricTemplate:
             b_threshold=float(d["b_threshold"]),
             created_at=float(d.get("created_at", 0.0)),
             meta=d.get("meta", {}),
+            identity=IdentityModel.from_dict(ident) if ident else None,
         )
 
 
@@ -139,6 +148,7 @@ class EnrollmentReport:
     cv_b_scores: list[float]             # B de cada bloque vs. plantilla del resto
     cv_k_accepts: int                    # bloques retenidos que el SPRT aceptó
     cv_k_blocks: int
+    identity_note: str = ""              # why there is no identity factor ("" = it has one)
 
 
 # ── Comparador (B) ────────────────────────────────────────────────────────────
@@ -191,7 +201,12 @@ def _fit(blocks: Sequence[EnrollmentBlock]) -> tuple[EpochClassifier, np.ndarray
 
 
 def enroll(blocks: Sequence[EnrollmentBlock], subject_id: str, target_ids: Sequence[int],
-           sprt_config: Optional[SPRTConfig] = None) -> EnrollmentReport:
+           sprt_config: Optional[SPRTConfig] = None, background=None,
+           exclude: Sequence[str] = ()) -> EnrollmentReport:
+    """background: neurolock.identity.BackgroundSet (S1 of other participants).
+    With enough participants the template gets the identity factor (K + ID);
+    otherwise it decides with K only and ``report.identity_note`` says why.
+    exclude: participants left out of the background (evaluation)."""
     if not subject_id:
         raise ValueError("subject_id is required (use a pseudonym, not a name)")
 
@@ -223,12 +238,25 @@ def enroll(blocks: Sequence[EnrollmentBlock], subject_id: str, target_ids: Seque
     clf, diff = _fit(good)
     b_threshold = max(0.0, min(cv_b) - B_THRESHOLD_MARGIN)
 
+    identity, identity_note = None, "no background set"
+    if background is not None:
+        from neurolock.identity import block_features, fit_identity
+        try:
+            identity = fit_identity([block_features(b.epochs) for b in good], background,
+                                    subject_id, exclude)
+            identity_note = ""
+        except ValueError as exc:
+            identity_note = str(exc)
+    if identity_note:
+        logger.warning("Template %s without identity factor: %s", subject_id, identity_note)
+
     template = BiometricTemplate(
         subject_id=subject_id,
         target_ids=list(target_ids),
         classifier=clf,
         diff_template=diff,
         b_threshold=b_threshold,
+        identity=identity,
         meta={"n_blocks": len(good), "cv_b_scores": cv_b,
               "cv_k_accepts": k_accepts,
               "n_epochs": len(_all_epochs(good))},
@@ -236,7 +264,8 @@ def enroll(blocks: Sequence[EnrollmentBlock], subject_id: str, target_ids: Seque
     logger.info("Enrolled %s: %d blocks, CV B=%s, B threshold=%.3f, K accepted %d/%d",
                 subject_id, len(good), [round(b, 3) for b in cv_b], b_threshold,
                 k_accepts, len(good))
-    return EnrollmentReport(template, len(good), discarded, cv_b, k_accepts, len(good))
+    return EnrollmentReport(template, len(good), discarded, cv_b, k_accepts, len(good),
+                            identity_note)
 
 
 # ── Cifrado ───────────────────────────────────────────────────────────────────
@@ -255,31 +284,30 @@ def key_from_env() -> bytes:
     return key
 
 
-def save_template(template: BiometricTemplate, path: str | Path, key: bytes) -> None:
+def seal(magic: bytes, header: dict, payload: dict, path: str | Path, key: bytes) -> None:
+    """Escribe ``magic + len + header JSON + nonce + AES-256-GCM(payload)``;
+    la cabecera va autenticada (AAD).  Escritura atómica."""
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    header = json.dumps({"subject_id": template.subject_id,
-                         "format_version": TEMPLATE_FORMAT_VERSION},
-                        sort_keys=True).encode("utf-8")
+    hdr = json.dumps(header, sort_keys=True).encode("utf-8")
     nonce = os.urandom(12)
-    plaintext = json.dumps(template.to_dict()).encode("utf-8")
-    ct = AESGCM(key).encrypt(nonce, plaintext, header)
+    ct = AESGCM(key).encrypt(nonce, json.dumps(payload).encode("utf-8"), hdr)
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_bytes(_MAGIC + struct.pack(">H", len(header)) + header + nonce + ct)
+    tmp.write_bytes(magic + struct.pack(">H", len(hdr)) + hdr + nonce + ct)
     os.replace(tmp, path)
 
 
-def load_template(path: str | Path, key: bytes,
-                  expected_subject: Optional[str] = None) -> BiometricTemplate:
+def unseal(magic: bytes, path: str | Path, key: bytes, what: str = "file") -> tuple[dict, dict]:
+    """(header, payload) de un archivo escrito con ``seal``."""
     from cryptography.exceptions import InvalidTag
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
     blob = Path(path).read_bytes()
-    if not blob.startswith(_MAGIC):
-        raise ValueError("Not a Soude template file")
-    off = len(_MAGIC)
+    if not blob.startswith(magic):
+        raise ValueError(f"Not a Soude {what}")
+    off = len(magic)
     (hlen,) = struct.unpack(">H", blob[off:off + 2])
     off += 2
     header = blob[off:off + hlen]
@@ -289,9 +317,21 @@ def load_template(path: str | Path, key: bytes,
         plaintext = AESGCM(key).decrypt(nonce, ct, header)
     except InvalidTag:
         # Mensaje genérico: no revelar si falló la clave o la integridad.
-        raise ValueError("Template could not be decrypted (wrong key or tampered file)") from None
-    template = BiometricTemplate.from_dict(json.loads(plaintext))
-    if template.subject_id != json.loads(header)["subject_id"]:
+        raise ValueError(f"{what.capitalize()} could not be decrypted "
+                         f"(wrong key or tampered file)") from None
+    return json.loads(header), json.loads(plaintext)
+
+
+def save_template(template: BiometricTemplate, path: str | Path, key: bytes) -> None:
+    seal(_MAGIC, {"subject_id": template.subject_id, "format_version": TEMPLATE_FORMAT_VERSION},
+         template.to_dict(), path, key)
+
+
+def load_template(path: str | Path, key: bytes,
+                  expected_subject: Optional[str] = None) -> BiometricTemplate:
+    header, payload = unseal(_MAGIC, path, key, "template")
+    template = BiometricTemplate.from_dict(payload)
+    if template.subject_id != header["subject_id"]:
         raise ValueError("Template header/content mismatch")
     if expected_subject is not None and template.subject_id != expected_subject:
         raise ValueError("Template belongs to a different subject")

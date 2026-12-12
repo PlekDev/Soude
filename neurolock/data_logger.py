@@ -155,6 +155,7 @@ class SessionLogger:
                       "n_evidence_epochs": result.n_evidence_epochs,
                       "n_epochs_seen": result.n_epochs_seen},
                 "b": {"score": result.b_score, "threshold": result.b_threshold},
+                "id": {"score": result.id_score, "threshold": result.id_threshold},
                 "baseline": {"delta_uv": result.delta_uv, "pre_sigma_uv": result.pre_sigma_uv,
                              "snr_db": result.snr_db, "target_peak_uv": result.target_peak_uv,
                              "nontarget_peak_uv": result.nontarget_peak_uv},

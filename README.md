@@ -14,7 +14,11 @@ Born at the **Br41n.IO Hackathon** (team SOUDE); now under active development to
 2. At login all 20 images flash in random order (**oddball paradigm**, 500 ms SOA + 75 ms blank, ~57.5 s, target rate 15%).
 3. Each password image evokes a **P300** — an involuntary positive voltage deflection ~300 ms after a recognized, rare stimulus — strongest on **Cz, Pz, Oz**.
 4. Epochs (800 ms post-stimulus) are band-passed 1–10 Hz + 60 Hz notch, baseline-corrected, artifact-rejected (>100 µV p-p) and averaged per class.
-5. Access is **granted** only if the mean target-vs-non-target difference in the 250–500 ms window is **positive** and exceeds both the amplitude threshold and 1.5× the pre-stimulus noise floor.
+5. With an enrolled template, access is **granted** only if both factors pass (primary system **K + ID**):
+   - **K** (knowledge): a shrinkage-LDA classifier's evidence that the password images evoked a P300, accumulated by an SPRT;
+   - **ID** (identity): a second LDA, trained on the user's own target responses against those of other enrolled participants (background set), must score at or above the user's threshold, fixed on their enrollment session.
+
+   Without a template the app falls back to an amplitude rule (target-vs-non-target difference in 250–500 ms above a fixed threshold and 1.5× the pre-stimulus noise). A template enrolled without a background set (fewer than 5 other participants) decides with K only, and says so.
 
 ---
 
@@ -32,6 +36,7 @@ Soude/
 │   ├── signal_processing.py   # épocas, promediado, AuthenticationPipeline
 │   ├── decision.py            # clasificador de época (LDA) + SPRT  → score K
 │   ├── biometrics.py          # enrolamiento, plantilla cifrada, comparador → score B
+│   ├── identity.py            # factor de identidad (K + ID) y conjunto de fondo cifrado
 │   ├── enrollment.py          # un bloque de enrolamiento (app y CLI)
 │   ├── monitor_core.py        # fuentes local/LSL, calidad, espectro, ERP en vivo
 │   ├── stimulus_runner.py     # paradigma oddball con timing sub-ms
@@ -116,6 +121,7 @@ The EEG is always broadcast as `Unicorn_EEG`. For the remote ERP, the machine ru
 | `UNICORN_SDK_PATH` | folder containing `UnicornPy` (real hardware only) |
 | `SOUDE_DEBUG=1` | faulthandler + Qt debug logging |
 | `SOUDE_TEMPLATE` / `SOUDE_TEMPLATE_KEY` | encrypted biometric template and its AES-256 key (see `tools/enroll.py` or the app's biometric enrollment) |
+| `SOUDE_BACKGROUND` | encrypted background set for the identity factor (default `data/background.bkg`; build it with `python tools/build_background.py` from the S1 sessions in `logs/`). Without it, new templates use K only |
 | `SOUDE_ENROLL_BLOCKS` | biometric enrollment blocks in the app (min 3, default 4 as in the study protocol) |
 | `SOUDE_B_VETO=1` | the identity score B can veto access (default: advisory only, logged) |
 | `SOUDE_LSL_MARKERS=1` | also broadcast stimulus markers over LSL (reveals the password on the network) |
@@ -178,7 +184,7 @@ reanalyze("logs/<id>", template=tpl)                           # K and B
 python analysis/evaluate.py --logs logs --out results/eval
 ```
 
-Templates are enrolled **only from each participant's S1 blocks** that passed the quality gate; S2/S3 are only evaluated. With the common password, each genuine block is also scored against every other participant's template (T2, informed impostor); `impostor_naive` blocks give T1. Three systems are compared (baseline amplitude rule, K, K+B with the B veto): FRR, FAR-T1, FAR-T2, failure to acquire / enroll, SPRT decision time, and AUC/EER by threshold sweep (labelled optimistic). 95 % intervals come from a participant bootstrap (T2 pairs weighted by both participants). Sensitivity: repetitions per decision and enrollment blocks. Output: `report.md`, `attempts.csv`, `metrics.json`, `roc_T1.png`, `roc_T2.png`. The CNIB September 2026 sessions are excluded.
+Templates are enrolled **only from each participant's S1 blocks** that passed the quality gate; S2/S3 are only evaluated. With the common password, each genuine block is also scored against every other participant's template (T2, informed impostor); `impostor_naive` blocks give T1. Four systems are compared: baseline amplitude rule, K, K+B (B veto) and the primary system **K+ID**, whose identity model uses the other participants' S1 blocks as background and leaves the attacker of each attempt out of the background and the threshold (a participant needs 5 others for an identity model; attempts without one are left out of the K+ID rates): FRR, FAR-T1, FAR-T2, failure to acquire / enroll, SPRT decision time, and AUC/EER by threshold sweep (labelled optimistic). 95 % intervals come from a participant bootstrap (T2 pairs weighted by both participants). Sensitivity: repetitions per decision and enrollment blocks. Output: `report.md`, `attempts.csv`, `metrics.json`, `roc_T1.png`, `roc_T2.png`. The CNIB September 2026 sessions are excluded.
 
 ### Dry run without the headset
 

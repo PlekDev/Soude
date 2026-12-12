@@ -625,19 +625,24 @@ class ResultScreen(QWidget):
             return (f"No decision — {r.message}\n\n"
                     f"Epochs: {r.n_target} target / {r.n_nontarget} non-target clean, "
                     f"{r.n_rejected} rejected\n\n{advice}")
-        method = {"baseline": "amplitude rule (no template)",
-                  "sprt": "knowledge score (SPRT)",
-                  "sprt+template": "knowledge (SPRT) + identity template (veto)",
-                  "sprt+template(advisory)": "knowledge (SPRT); identity template advisory",
-                  }.get(r.method, r.method)
+        veto = r.method.endswith("+template")
+        if r.method.startswith("sprt+id"):
+            method = "knowledge (SPRT) + identity (K + ID)"
+        elif r.method.startswith("sprt"):
+            method = "knowledge score (SPRT) only — no identity factor"
+        else:
+            method = "amplitude rule (no template)"
         lines = [f"Decision: {r.decision}   ·   {method}", ""]
         if r.method.startswith("sprt") and r.log_lr is not None:
-            lines.append(f"K  SPRT {r.sprt_state}: log LR {r.log_lr:+.2f} "
+            lines.append(f"K   SPRT {r.sprt_state}: log LR {r.log_lr:+.2f} "
                          f"after {r.n_evidence_epochs} password epochs")
+        if r.id_score is not None:
+            ok = "≥" if r.id_score >= r.id_threshold else "<"
+            lines.append(f"ID  identity {r.id_score:+.2f} {ok} threshold {r.id_threshold:+.2f}")
         if r.b_score is not None:
             ok = "≥" if r.b_score >= (r.b_threshold or 0.0) else "<"
-            note = "" if r.method == "sprt+template" else "  (advisory, no veto)"
-            lines.append(f"B  identity {r.b_score:+.2f} {ok} threshold {r.b_threshold:.2f}{note}")
+            note = "  (veto)" if veto else "  (advisory)"
+            lines.append(f"B   template similarity {r.b_score:+.2f} {ok} {r.b_threshold:.2f}{note}")
         lines.append(f"ΔP300 {r.delta_uv:+.2f} µV   noise σ {r.pre_sigma_uv:.2f} µV   "
                      f"SNR {r.snr_db:.1f} dB")
         lines.append(f"Epochs: {r.n_target} target / {r.n_nontarget} non-target clean, "
@@ -1409,9 +1414,12 @@ class MainWindow(QMainWindow):
 
     def _complete_enrollment(self, last_quality: str):
         from neurolock.biometrics import enroll, save_template
+        from neurolock.identity import background_from_env
         st = self._enroll_state
         try:
-            report = enroll(st["blocks"], st["subject"], st["ids"])
+            background, bg_note = background_from_env(st["key"])
+            logger.info("Identity factor: %s", bg_note)
+            report = enroll(st["blocks"], st["subject"], st["ids"], background=background)
             path = TEMPLATES_DIR / f"{st['subject']}.tpl"
             if path.exists():
                 reply = QMessageBox.question(
@@ -1445,11 +1453,18 @@ class MainWindow(QMainWindow):
                             "the identity factor will barely filter. Consider re-enrolling.")
         if report.cv_k_accepts < report.cv_k_blocks:
             warnings.append("Not every held-out block was accepted; expect some false rejections.")
+        ident = report.template.identity
+        if ident is None:
+            warnings.append(f"No identity factor ({report.identity_note}). Decisions use the "
+                            f"knowledge score K only; the study analysis is not affected.")
+        ident_line = (f"Identity factor (K + ID): {ident.meta['n_background_subjects']} background "
+                      f"participants, threshold {ident.threshold:+.2f}\n" if ident else "")
         text = (
             f"Template saved (encrypted) to:\n{path}\n\n"
             f"Blocks used: {report.used_blocks}   discarded: {len(report.discarded_blocks)}\n"
             f"Cross-validated knowledge score (SPRT) accepted {report.cv_k_accepts}/{report.cv_k_blocks}\n"
-            f"Identity score B per block: {', '.join(f'{b:.2f}' for b in report.cv_b_scores)}"
+            f"{ident_line}"
+            f"Template similarity B per block: {', '.join(f'{b:.2f}' for b in report.cv_b_scores)}"
             f"   (threshold {report.template.b_threshold:.2f})\n\n"
             f"The template is active now. To load it on every start, set\n"
             f"SOUDE_TEMPLATE={path}  in your .env"

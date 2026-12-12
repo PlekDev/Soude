@@ -101,6 +101,7 @@ def decision_params(pipeline) -> dict:
         "sprt_alpha": cfg.alpha, "sprt_beta": cfg.beta, "llr_clip": cfg.llr_clip,
         "b_veto": pipeline.b_veto,
         "uses_template": tpl is not None,
+        "identity": getattr(tpl, "identity", None) is not None,
     }
 
 
@@ -113,6 +114,10 @@ def template_info(template, path: Optional[str | Path] = None) -> Optional[dict]
             "created_at": template.created_at,
             "format_version": None,
             "b_threshold": template.b_threshold,
+            "identity": ({"threshold": template.identity.threshold,
+                          "n_background_subjects":
+                              template.identity.meta.get("n_background_subjects")}
+                         if getattr(template, "identity", None) else None),
             "sha256": None}
     from neurolock.biometrics import TEMPLATE_FORMAT_VERSION
     info["format_version"] = TEMPLATE_FORMAT_VERSION

@@ -32,6 +32,7 @@ from neurolock.biometrics import (  # noqa: E402
 from neurolock.brain_engine import BrainEngine, MockUnicorn  # noqa: E402
 from neurolock.data_logger import SessionLogger  # noqa: E402
 from neurolock.enrollment import IMAGE_COUNT, run_enrollment_block  # noqa: E402
+from neurolock.identity import background_from_env  # noqa: E402
 from neurolock.session_schema import is_valid_pseudonym  # noqa: E402
 
 
@@ -106,8 +107,10 @@ def main() -> int:
     finally:
         engine.stop()
 
+    background, bg_note = background_from_env(key)
+    print(f"Identidad (K + ID): {bg_note}")
     try:
-        report = enroll(blocks, args.subject, args.targets)
+        report = enroll(blocks, args.subject, args.targets, background=background)
     except ValueError as exc:
         print(f"ERROR: enrolamiento fallido: {exc}", file=sys.stderr)
         return 1
@@ -119,6 +122,14 @@ def main() -> int:
     print(f"  validación cruzada por bloque — B: {[round(b, 3) for b in report.cv_b_scores]}  "
           f"umbral B: {report.template.b_threshold:.3f}")
     print(f"  validación cruzada por bloque — K (SPRT) aceptó {report.cv_k_accepts}/{report.cv_k_blocks}")
+    ident = report.template.identity
+    if ident is not None:
+        print(f"  identidad (K + ID): fondo de {ident.meta['n_background_subjects']} participantes, "
+              f"umbral {ident.threshold:+.2f}; validación por bloque "
+              f"{[round(g, 2) for g in ident.meta['cv_genuine']]}")
+    else:
+        print(f"  AVISO: plantilla SIN factor de identidad ({report.identity_note}); "
+              f"decidirá solo con K.  El análisis del estudio no se ve afectado.")
     if report.template.b_threshold <= 0.0:
         print("  AVISO: la similitud B entre bloques del propio usuario es muy baja; el umbral B "
               "quedó en 0 y el factor de identidad casi no filtra.  Haz más bloques o revisa "

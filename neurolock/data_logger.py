@@ -118,6 +118,13 @@ class SessionLogger:
             "n_nontarget":      self._auth_result.n_nontarget,
             "snr_db":           self._auth_result.snr_db,
             "message":          self._auth_result.message,
+            # Decisión probabilística (ver neurolock/decision.py)
+            "decision":          self._auth_result.decision,
+            "method":            self._auth_result.method,
+            "sprt_state":        self._auth_result.sprt_state,
+            "log_lr":            self._auth_result.log_lr,
+            "n_evidence_epochs": self._auth_result.n_evidence_epochs,
+            "n_rejected":        self._auth_result.n_rejected,
             "erp_data":         self._erp_data,
         }
         path = self._dir / "auth_result.json"
@@ -138,6 +145,7 @@ class SessionLogger:
             lines += [
                 "",
                 f"AUTH RESULT:     {'GRANTED ✓' if self._auth_result.granted else 'DENIED ✗'}",
+                f"Decision:        {self._auth_result.decision} ({self._auth_result.method})",
                 f"Target P300:     {self._auth_result.target_peak_uv:.3f} µV",
                 f"Non-target P300: {self._auth_result.nontarget_peak_uv:.3f} µV",
                 f"SNR:             {self._auth_result.snr_db:.2f} dB",

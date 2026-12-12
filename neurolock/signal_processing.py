@@ -19,6 +19,10 @@ from neurolock.brain_engine import (
     BrainEngine,
     StimulusMarker,
 )
+from neurolock.decision import (
+    ACCEPT, REJECT, RETRY, CONTINUE,
+    EpochClassifier, SPRTConfig, run_sprt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +46,10 @@ AUTH_THRESHOLD_UV = 1.5    # µV — a genuine P300 mean should comfortably exce
 # Minimum required epochs per class for reliable averaging
 MIN_EPOCHS = 5             # Need at least 5 clean epochs per class for a reliable average
 
+# Quality policy: if more than this fraction of epochs is lost (artifact or
+# unavailable), the session is not trustworthy → RETRY instead of a decision.
+MAX_REJECTED_FRACTION = 0.5
+
 @dataclass
 class AuthResult:
     granted: bool
@@ -55,6 +63,17 @@ class AuthResult:
     pre_sigma_uv: float = 0.0      # σ of the pre-stimulus difference (noise floor)
     n_target: int = 0
     n_nontarget: int = 0
+    # Policy outcome: ACCEPT | REJECT | RETRY  (granted == decision == ACCEPT)
+    decision: str = ""
+    method: str = "baseline"       # "baseline" (dual threshold) | "sprt" (LDA + SPRT)
+    sprt_state: str = ""           # raw SPRT state, incl. CONTINUE (evidence exhausted)
+    log_lr: Optional[float] = None # accumulated log-likelihood ratio (sprt only)
+    n_evidence_epochs: int = 0     # password epochs used until the SPRT stopped
+    n_rejected: int = 0            # epochs lost to artifacts / unavailable
+
+    def __post_init__(self):
+        if not self.decision:
+            self.decision = ACCEPT if self.granted else REJECT
 
 
 # ── Filter Construction ────────────────────────────────────────────────────────
@@ -271,11 +290,19 @@ class AuthenticationPipeline:
             unlock_vault()
     """
 
-    def __init__(self, engine: BrainEngine, target_ids: Optional[list[int]] = None):
+    def __init__(self, engine: BrainEngine, target_ids: Optional[list[int]] = None,
+                 classifier: Optional[EpochClassifier] = None,
+                 sprt_config: Optional[SPRTConfig] = None):
         self._engine     = engine
         self._extractor  = EpochExtractor(engine)
         self._averager   = SignalAverager()
         self._target_ids: set[int] = set(target_ids or [])
+        # Without a trained (enrolled) classifier the pipeline falls back to
+        # the baseline dual-threshold rule.
+        self._classifier = classifier if (classifier and classifier.is_fitted) else None
+        self._sprt_config = sprt_config or SPRTConfig()
+        self._ordered: list[tuple[np.ndarray, bool]] = []   # clean epochs, presentation order
+        self._n_rejected = 0
 
     def set_targets(self, target_ids: list[int]) -> None:
         self._target_ids = set(target_ids)
@@ -291,6 +318,7 @@ class AuthenticationPipeline:
         Returns a stats dict for debugging / live display.
         """
         self._averager.reset()
+        self._ordered = []
         markers = self._engine.get_markers()
         accepted = rejected = 0
 
@@ -301,7 +329,9 @@ class AuthenticationPipeline:
                 continue
             is_target = marker.image_id in self._target_ids
             self._averager.add_epoch(epoch, is_target)
+            self._ordered.append((epoch, is_target))
             accepted += 1
+        self._n_rejected = rejected
 
         logger.info(
             "Epochs: %d accepted, %d rejected | target=%d non-target=%d",
@@ -330,6 +360,8 @@ class AuthenticationPipeline:
                 ),
                 n_target=self._averager.n_target,
                 n_nontarget=self._averager.n_nontarget,
+                decision=RETRY,
+                n_rejected=self._n_rejected,
             )
         if self._averager.n_nontarget < MIN_EPOCHS:
             return AuthResult(
@@ -343,6 +375,24 @@ class AuthenticationPipeline:
                 ),
                 n_target=self._averager.n_target,
                 n_nontarget=self._averager.n_nontarget,
+                decision=RETRY,
+                n_rejected=self._n_rejected,
+            )
+        n_total = stats["accepted"] + stats["rejected"]
+        if n_total and stats["rejected"] / n_total > MAX_REJECTED_FRACTION:
+            return AuthResult(
+                granted=False,
+                target_peak_uv=0.0,
+                nontarget_peak_uv=0.0,
+                snr_db=-999.0,
+                message=(
+                    f"RETRY — signal quality too low: {stats['rejected']}/{n_total} "
+                    f"epochs rejected (max {MAX_REJECTED_FRACTION:.0%})."
+                ),
+                n_target=self._averager.n_target,
+                n_nontarget=self._averager.n_nontarget,
+                decision=RETRY,
+                n_rejected=self._n_rejected,
             )
 
         target_avg    = self._averager.target_average()
@@ -391,9 +441,16 @@ class AuthenticationPipeline:
         # - delta >= PRE_SNR_RATIO * noise_std normalises to in-session noise,
         #   ensuring the P300 window is meaningfully above the pre-stimulus baseline.
         PRE_SNR_RATIO = 1.5          # P300 window must be 1.5× the pre-window σ
-        granted = (delta >= AUTH_THRESHOLD_UV and
-                   delta >= PRE_SNR_RATIO * noise_std)
+        baseline_granted = (delta >= AUTH_THRESHOLD_UV and
+                            delta >= PRE_SNR_RATIO * noise_std)
 
+        # Baseline metrics above are always computed (logged for the ablation
+        # baseline vs. K in docs/RefactorSoude_EMBC.md §3.4).  With an enrolled
+        # classifier the decision comes from the SPRT instead.
+        if self._classifier is not None:
+            return self._evaluate_sprt(target_peak, nontarget_peak, snr, delta, noise_std)
+
+        granted = baseline_granted
         msg = (
             f"GRANTED — mean ΔP300={delta:.2f} µV, "
             f"pre_σ={noise_std:.2f} µV, SNR={snr:.1f} dB"
@@ -413,7 +470,48 @@ class AuthenticationPipeline:
             pre_sigma_uv=noise_std,
             n_target=self._averager.n_target,
             n_nontarget=self._averager.n_nontarget,
+            method="baseline",
+            n_rejected=self._n_rejected,
         )
+
+    def _evaluate_sprt(self, target_peak: float, nontarget_peak: float, snr: float,
+                       delta: float, noise_std: float) -> AuthResult:
+        cfg = self._sprt_config
+        sprt = run_sprt(
+            ((self._classifier.llr(ep), is_t) for ep, is_t in self._ordered),
+            cfg,
+        )
+        # Fixed-length paradigm: evidence exhausted without crossing a bound
+        # (CONTINUE) is a rejection — never grant on ambiguous evidence.
+        decision = ACCEPT if sprt.state == ACCEPT else REJECT
+        msg = (
+            f"{decision} (SPRT {sprt.state}) — log LR={sprt.log_lr:.2f} "
+            f"[bounds {cfg.lower:.2f} / {cfg.upper:.2f}] after "
+            f"{sprt.n_evidence_epochs} password epochs; ΔP300={delta:.2f} µV"
+        )
+        logger.info("Auth result: %s", msg)
+        return AuthResult(
+            granted=decision == ACCEPT,
+            target_peak_uv=target_peak,
+            nontarget_peak_uv=nontarget_peak,
+            snr_db=snr,
+            message=msg,
+            delta_uv=delta,
+            pre_sigma_uv=noise_std,
+            n_target=self._averager.n_target,
+            n_nontarget=self._averager.n_nontarget,
+            decision=decision,
+            method="sprt",
+            sprt_state=sprt.state,
+            log_lr=sprt.log_lr,
+            n_evidence_epochs=sprt.n_evidence_epochs,
+            n_rejected=self._n_rejected,
+        )
+
+    def get_epochs_in_order(self) -> list[tuple[np.ndarray, bool]]:
+        """Clean epochs (filtered, baseline-corrected) with their target flag,
+        in presentation order — the input for enrollment / classifier training."""
+        return list(self._ordered)
 
     def get_erp_data(self) -> dict:
         """

@@ -265,6 +265,7 @@ class ParadigmWorker(QObject):
                 nontarget_peak_uv=0.0,
                 snr_db=-999.0,
                 message=f"Paradigm error: {exc}",
+                decision="RETRY",
             ))
 
     def _on_complete(self, events) -> None:
@@ -791,7 +792,10 @@ class ResultScreen(QWidget):
                 f"font-size: 64px; font-weight: 700; color: {Colors.DANGER}; "
                 f"font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif;"
             )
-            self._title.setText("ACCESS DENIED")
+            # RETRY = calidad insuficiente: no es un rechazo, no se decidió.
+            self._title.setText("RETRY — SIGNAL QUALITY"
+                                if getattr(result, "decision", "") == "RETRY"
+                                else "ACCESS DENIED")
             self._title.setStyleSheet(
                 f"font-size: 32px; font-weight: 700; color: {Colors.DANGER}; "
                 f"font-family: 'Exo 2', 'Segoe UI', sans-serif; letter-spacing: 4px;"

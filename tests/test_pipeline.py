@@ -198,6 +198,19 @@ def test_full_pipeline():
         assert result.granted, f"Mock P300 should be granted: {result.message}"
         assert result.delta_uv > 0, "delta must be positive for a genuine P300"
         assert result.n_target >= 5 and result.n_nontarget >= 5
+        assert result.method == "baseline" and result.decision == "ACCEPT"
+
+        # Ruta probabilística (LDA + SPRT).  Entrenar y evaluar con la MISMA
+        # sesión solo valida el cableado, no el rendimiento.
+        from neurolock.decision import EpochClassifier
+        ordered = pipeline.get_epochs_in_order()
+        clf = EpochClassifier().fit([e for e, _ in ordered], [t for _, t in ordered])
+        sprt_pipeline = AuthenticationPipeline(engine, target_ids=PASSWORD_IDS, classifier=clf)
+        sprt_result = sprt_pipeline.evaluate()
+        ok(f"SPRT: {sprt_result.message}")
+        assert sprt_result.method == "sprt"
+        assert sprt_result.decision == "ACCEPT" and sprt_result.granted
+        assert sprt_result.log_lr is not None and sprt_result.n_evidence_epochs > 0
     finally:
         engine.stop()
 

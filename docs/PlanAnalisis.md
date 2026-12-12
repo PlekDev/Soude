@@ -119,7 +119,7 @@ Comandos: `analysis/identity_experiment.py` y `analysis/evaluate.py` sobre `simu
 - el enrolamiento (`tools/enroll.py` y la app, con `tools/build_background.py`) y la decisión en línea;
 - `analysis/evaluate.py`, donde es el sistema de H2. El atacante de cada intento se excluye del fondo y del umbral; un participante necesita 5 otros en el fondo.
 
-`analysis/identity_experiment.py` usa la misma implementación; en la cohorte simulada 0 ambos scripts dan las mismas cifras (FRR 50,6 %, FAR-T1 0 %, FAR-T2 8,5 %) y la reducción de H2 es de +39,5 puntos [25,2–54,5]. SECURITY.md declara el uso de información derivada del EEG de terceros. **Pendiente:** declararlo también en el consentimiento informado (`docs/ProtocoloSoude.md`), que no se modificó.
+`analysis/identity_experiment.py` usa la misma implementación; en la cohorte simulada 0 ambos scripts dan las mismas cifras (FRR 50,6 %, FAR-T1 0 %, FAR-T2 8,5 %) y la reducción de H2 es de +39,5 puntos [25,2–54,5]. SECURITY.md declara el uso de información derivada del EEG de terceros. El protocolo (`docs/ProtocoloSoude.md` §5.5, §7, §9.2, §10 y Anexo A) también lo declara.
 
 ### 9.2. Punto de operación de ID
 

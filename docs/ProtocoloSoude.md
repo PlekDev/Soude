@@ -38,14 +38,14 @@ Los resultados se utilizarán para un trabajo académico (artículo científico 
 Evaluar el desempeño de un sistema de autenticación basado en P300 y un EEG de 8 canales, en términos de tasas de falsa aceptación (FAR), falso rechazo (FRR) y tasa de error igual (EER).
 
 ### 3.2. Objetivos específicos
-- Construir una plantilla biométrica por participante a partir de una sesión de enrolamiento.
+- Construir una plantilla biométrica por participante a partir de una sesión de enrolamiento. La plantilla combina dos factores: **conocimiento** (un clasificador detecta la respuesta P300 ante las imágenes de la contraseña) e **identidad** (un segundo clasificador compara la respuesta del participante con la de los demás participantes del estudio).
 - Medir el desempeño de autenticación genuina en sesiones posteriores realizadas en días distintos.
 - Estimar FAR frente a impostores ingenuos (no conocen la contraseña) y frente a impostores informados (la conocen).
 - Caracterizar la tasa de fallos de adquisición (sesiones rechazadas por mala calidad de señal) y el tiempo de autenticación.
 
 ### 3.3. Hipótesis (exploratorias)
 - H1: Las sesiones genuinas producen una diferencia P300 objetivo vs. no objetivo mayor que las sesiones de impostor ingenuo.
-- H2: La plantilla individual reduce la aceptación de impostores informados frente a una regla de amplitud sin plantilla.
+- H2: La plantilla individual (factores de conocimiento e identidad) reduce la aceptación de impostores informados frente a una regla de amplitud sin plantilla.
 
 ---
 
@@ -83,8 +83,8 @@ El orden de los bloques genuinos y de impostor ingenuo se aleatoriza por partici
 Estudiantes de [escuela], de **18 a 25 años** aproximadamente.
 
 ### 5.2. Tamaño de muestra
-- Meta mínima: **20 participantes**. Meta deseable: 30, sujeta a tiempo y disponibilidad.
-- No se realiza un cálculo de potencia formal. El tamaño se justifica por factibilidad y por comparabilidad con estudios exploratorios de biometría EEG. Los resultados se reportarán con intervalos de confianza (bootstrap a nivel de sujeto) y se declarará la limitación del tamaño de muestra.
+- Meta mínima: **20 participantes**. Meta: **30**. Ideal: 40, sujeta a tiempo y disponibilidad.
+- No se realiza un cálculo de potencia formal. En simulaciones del análisis con 20 participantes, la diferencia de H2 se detecta con holgura, pero la tasa de rechazo de usuarios genuinos (FRR) queda con un intervalo de ±13–16 puntos; 30 participantes lo reducen a unos ±11–13 y 40 a unos ±10. El tamaño se justifica por factibilidad, por esa precisión y por comparabilidad con estudios exploratorios de biometría EEG. El factor de identidad requiere al menos 6 participantes enrolados para poder entrenarse. Los resultados se reportarán con intervalos de confianza (bootstrap a nivel de sujeto) y se declarará la limitación del tamaño de muestra.
 
 ### 5.3. Criterios de inclusión
 - Edad ≥ 18 años.
@@ -103,6 +103,7 @@ Estudiantes de [escuela], de **18 a 25 años** aproximadamente.
 ### 5.5. Criterios de retiro y eliminación
 - Retiro voluntario en cualquier momento, sin explicación ni consecuencia.
 - Incumplimiento de las tres sesiones (los datos disponibles se conservan solo si el participante lo autoriza).
+- Si un participante se retira o pide eliminar sus datos, también se eliminan del **conjunto de comparación** del factor de identidad (sección 9.2) y se reconstruyen los modelos de los demás participantes sin ellos.
 - Malestar durante la sesión (interrupción inmediata).
 
 ### 5.6. Reclutamiento
@@ -142,6 +143,7 @@ Si la calidad de señal es insuficiente, se reajusta el dispositivo. Si persiste
 | Demográficos mínimos | Edad, sexo, lateralidad manual |
 | Fisiológicos | EEG de 8 canales, acelerómetro y giroscopio del dispositivo |
 | Del sistema | Marcadores de estímulo, calidad por canal, resultado de cada decisión, versión del software |
+| Derivados | Plantilla biométrica cifrada; características resumidas del EEG de S1 (promedios por ventanas de 50 ms y canal) usadas como conjunto de comparación para el factor de identidad de los demás participantes |
 | De sesión | Fecha, hora, número de sesión, tipo de bloque, notas de incidencias |
 
 No se recolectan datos clínicos, de salud mental, ni se toman imágenes o video de los participantes. No se realiza ninguna interpretación clínica del EEG.
@@ -181,6 +183,7 @@ El sistema no es una herramienta diagnóstica. Si un participante pregunta, se l
 - **Datos de EEG y de sesión:** en una unidad cifrada (cifrado de disco completo o volumen cifrado) en el equipo del laboratorio [especificar], con copia de respaldo cifrada en [ubicación].
 - **Tabla de enlace:** en un volumen cifrado independiente, almacenado en un medio distinto al de los datos de EEG, con clave separada.
 - **Plantillas biométricas** generadas por el sistema: cifradas en reposo con una clave fuera del repositorio de código.
+- **Conjunto de comparación del factor de identidad:** características resumidas del EEG de S1 de cada participante, identificadas solo por código. Se usan para entrenar el factor de identidad de los **demás** participantes. Se guardan cifradas con la misma clave que las plantillas, en la misma unidad que los datos de EEG y nunca en el repositorio de código. El modelo guardado en cada plantilla se deriva de esos datos, pero no permite reconstruir el EEG de nadie.
 - Los datos no se suben a servicios en la nube públicos ni se envían por correo.
 
 ### 9.3. Acceso
@@ -191,7 +194,7 @@ El sistema no es una herramienta diagnóstica. Si un participante pregunta, se l
 ### 9.4. Retención y destrucción
 - La tabla de enlace se destruye de forma segura al concluir el análisis y como máximo [6 meses] después de la publicación de resultados, tras lo cual los datos quedan sin vínculo directo con la identidad.
 - Los datos de EEG pseudonimizados se conservan [X años†] para reproducibilidad del estudio y después se eliminan de forma segura.
-- Mientras exista la tabla de enlace, el participante puede solicitar que sus datos sean eliminados.
+- Mientras exista la tabla de enlace, el participante puede solicitar que sus datos sean eliminados; esto incluye su aporte al conjunto de comparación (sección 5.5).
 - Se informa al participante que, por su naturaleza biométrica, el EEG podría conservar cierto riesgo de reidentificación incluso sin nombre.
 
 ### 9.5. Difusión de resultados
@@ -207,6 +210,7 @@ Se atenderá la normativa aplicable en México en materia de protección de dato
 
 - **Procesamiento:** filtrado, extracción de épocas, rechazo de artefactos y compuerta de calidad definidos antes de analizar los datos (se fija el procedimiento antes de ver los resultados de impostores).
 - **Evaluación:** plantilla construida solo con S1; evaluación con S2 y S3. Nunca se usan datos de la misma sesión para entrenar y evaluar.
+- **Sistema principal:** acepta solo si ambos factores aceptan. El umbral del factor de identidad se fija para cada participante con sus datos de S1, con un criterio definido en el plan de análisis antes de ver los resultados de S2/S3. Al evaluar a un participante como impostor informado contra la plantilla de otro, sus datos se excluyen del conjunto de comparación de esa plantilla, para simular a un atacante que no está en el sistema.
 - **Métricas:** FAR (separadas para T1 y T2), FRR, EER, curva ROC y AUC, tasa de fallo de adquisición y tiempo de autenticación.
 - **Incertidumbre:** intervalos de confianza por bootstrap remuestreando **participantes**, no sesiones.
 - **Análisis de sensibilidad:** número de bloques de enrolamiento, número de épocas por decisión.
@@ -256,6 +260,9 @@ El riesgo es mínimo. Podrías sentir cansancio visual o mental, o una leve mole
 **¿Qué beneficios hay?**
 No recibirás un beneficio directo ni compensación económica o académica. Tu participación contribuirá a la investigación sobre seguridad biométrica.
 
+**¿Cómo se usan tus datos para comparar?**
+Para saber si una respuesta cerebral es tuya, el sistema la compara con las de otras personas del estudio. Por eso, un resumen numérico de tu EEG de la primera sesión (sin tu nombre, solo con tu código) se usa también para entrenar la verificación de los demás participantes, y el de ellos para la tuya. Este resumen se guarda cifrado, no sale del laboratorio y no permite reconstruir tu registro. Si te retiras o pides eliminar tus datos, también se borran de esta comparación.
+
 **¿Qué datos se recopilan y cómo se protegen?**
 Recopilamos tu nombre y correo (para coordinar las sesiones), edad, sexo, mano dominante y tu registro de EEG. Tu nombre se guarda separado de tus datos de EEG, que se identifican solo con un código. Los datos se guardan cifrados y solo el equipo de investigación tiene acceso. Los resultados se publicarán de forma agregada. **Tus registros individuales no se publican ni se comparten con terceros.** Debido a que el EEG es un dato biométrico, no es posible garantizar que sea imposible reidentificarlo, aunque tomamos medidas para reducir ese riesgo. El archivo que vincula tu nombre con tu código se destruirá a más tardar [6 meses] tras la publicación de resultados; los datos de EEG sin nombre se conservarán [X años] y después se eliminarán.
 
@@ -268,7 +275,7 @@ Recopilamos tu nombre y correo (para coordinar las sesiones), edad, sexo, mano d
 **Aviso de privacidad:** [enlace o anexo según la normativa aplicable].
 
 **Declaración**
-Declaro que he leído (o me han leído) este documento, que he tenido oportunidad de preguntar y que acepto participar voluntariamente.
+Declaro que he leído (o me han leído) este documento, que he tenido oportunidad de preguntar y que acepto participar voluntariamente, incluido el uso de un resumen de mi EEG para comparar con el de otros participantes, como se describe arriba.
 
 Nombre del participante: ______________________  Firma: ______________  Fecha: ____________
 
@@ -320,4 +327,5 @@ Requisitos mínimos del software para que el protocolo sea ejecutable y reproduc
 - Se registra la versión del software y los parámetros del paradigma (SOA, número de repeticiones, ventana de análisis).
 - La calidad por canal y el motivo de rechazo de épocas o sesiones se guardan junto con la decisión.
 - Las plantillas se cifran en reposo; la clave no se guarda en el repositorio.
+- El conjunto de comparación del factor de identidad se guarda cifrado, por código de participante, y puede reconstruirse sin un participante concreto.
 - Se genera un archivo de metadatos por sesión que permita reconstruir el análisis completo sin acceso a la tabla de enlace.

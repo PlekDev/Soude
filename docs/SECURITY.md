@@ -103,7 +103,7 @@ Bloqueo tras intentos fallidos consecutivos (límite por usuario y ventana de ti
 - **Factor de identidad (K + ID).** Cada plantilla incluye un modelo lineal entrenado contra las respuestas de otros participantes. Por eso:
   - el modelo guardado en la plantilla es información derivada del EEG de terceros, aunque no permite reconstruir sus señales;
   - el conjunto de fondo sí contiene características por participante: se cifra, no sale de `data/`, y se reconstruye sin un participante que retire su consentimiento (las plantillas enroladas con él se re-enrolan o se marcan);
-  - esto debe declararse en el consentimiento informado (pendiente de actualizar el protocolo). [P]
+  - esto se declara en el protocolo y en el consentimiento informado (`docs/ProtocoloSoude.md`, Anexo A). [P]
 - Protección de plantilla con biometría cancelable o comparación en dominio cifrado. [F]
 - Actualización de plantilla por *drift*. [E/F]
 

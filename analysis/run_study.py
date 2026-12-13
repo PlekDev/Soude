@@ -383,8 +383,9 @@ def main() -> int:
         from simulate_cohort import run_cohort
         root = args.out / "cohort"
         print(f"[0/4] Simulating {args.simulate} participants → {root}", flush=True)
-        # the simulator enrolls without a background set; its warnings are noise here
-        logging.getLogger("neurolock.biometrics").setLevel(logging.ERROR)
+        # simulator warnings (no background set, rejected epochs) are noise here
+        for name in ("neurolock.biometrics", "neurolock.signal_processing"):
+            logging.getLogger(name).setLevel(logging.ERROR)
         run_cohort(args.simulate, root, seed=args.seed, base_noise=args.noise,
                    individuality=args.individuality, drift=args.drift, verbose=False)
         headset_only = False

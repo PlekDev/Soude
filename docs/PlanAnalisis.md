@@ -232,4 +232,4 @@ Comandos del análisis confirmatorio:
 python analysis/run_study.py --logs <datos del estudio> --out results/study --boot 2000 --seed 0
 ```
 
-Hace inventario frente al protocolo, manifiesto SHA-256 de los datos, evaluación completa (`evaluate.py --headset-only`) y `summary.md` con el commit, la huella de los datos, los parámetros de este plan (marca cualquier desviación) y el veredicto de H1 y H2. Se corre con el árbol de git limpio: el resumen avisa si hay cambios sin commit. El ensayo con `--simulate 20` recorre los mismos pasos.
+Hace inventario frente al protocolo, manifiesto SHA-256 de los datos, evaluación completa (`evaluate.py --headset-only`) y `summary.md` con el commit, la huella de los datos, los parámetros de este plan (marca cualquier desviación) y el veredicto de H1 y H2, más las figuras del artículo (`analysis/figures.py`: ERP promedio, ΔP300 por participante, FRR frente a FAR-T2 por sistema y tiempo hasta la decisión del SPRT). Se corre con el árbol de git limpio: el resumen avisa si hay cambios sin commit. El ensayo con `--simulate 20` recorre los mismos pasos.

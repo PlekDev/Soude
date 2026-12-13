@@ -17,6 +17,7 @@ Pasos (los mismos en el ensayo y con los datos reales):
   4. Resumen (summary.md): procedencia (commit, datos, semillas), parámetros
      prefijados por el plan, inventario y resultados del sistema principal
      con el veredicto de H1 y H2.
+  5. Figuras del artículo (analysis/figures.py → figures/).
 
 Con datos reales solo se analizan las sesiones grabadas con el casco; las del
 simulador quedan fuera y se listan (``--any-device`` las incluye, solo para
@@ -46,6 +47,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "analysis"))
 
 from evaluate import EXCLUDED_DATES, MAX_ATTEMPTS, PRIMARY, evaluate  # noqa: E402
+from figures import make_figures  # noqa: E402
 from neurolock.decision import SPRTConfig  # noqa: E402
 from neurolock.identity import (  # noqa: E402
     MIN_BACKGROUND_SUBJECTS, Z_FAR_TARGET, BackgroundSet, background_z_cut,
@@ -275,7 +277,8 @@ def write_summary(out: Path, ctx: dict) -> str:
           "- `eval/report.md`: full evaluation (all systems, ROC, sensitivity); "
           "`eval/metrics.json`, `eval/attempts.csv`, `eval/roc_*.png`",
           "- `inventory.md`, `inventory.csv`: sessions per participant and deviations",
-          "- `manifest.csv`: SHA-256 of every file analysed", "- `run.json`: provenance"]
+          "- `manifest.csv`: SHA-256 of every file analysed", "- `run.json`: provenance",
+          "- `figures/`: paper figures (PDF, PNG, CSV of the plotted values) and draft captions"]
     text = "\n".join(L) + "\n"
     (out / "summary.md").write_text(text, encoding="utf-8")
     return text
@@ -309,7 +312,7 @@ def write_inventory(out: Path, inv: list[dict], dev: list[str], blocks: list[dic
 # ── Ejecución ─────────────────────────────────────────────────────────────────
 def run_study(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
               sensitivity: bool = True, id_far: Optional[float] = None,
-              headset_only: bool = True, command: str = "") -> dict:
+              headset_only: bool = True, command: str = "", figures: bool = True) -> dict:
     t0 = time.time()
     blocks = scan_sessions(root, headset_only)
     used = [b for b in blocks if not b["excluded"]]
@@ -321,19 +324,19 @@ def run_study(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
             + "). For a dry run use --simulate N; to analyse simulator sessions anyway, "
               "--any-device.")
     out.mkdir(parents=True, exist_ok=True)
-    print(f"[1/4] Inventory: {len(used)} blocks, {len({b['subject'] for b in used})} participants",
+    print(f"[1/5] Inventory: {len(used)} blocks, {len({b['subject'] for b in used})} participants",
           flush=True)
     inv, dev = inventory(root, blocks)
     write_inventory(out, inv, dev, blocks)
     dataset_hash = write_manifest(root, blocks, out / "manifest.csv")
 
-    print("[2/4] Background set", flush=True)
+    print("[2/5] Background set", flush=True)
     bg = background_summary(root, include_simulated=not headset_only)
 
-    print("[3/4] Evaluation (templates, attempts, bootstrap, sensitivity)", flush=True)
+    print("[3/5] Evaluation (templates, attempts, bootstrap, sensitivity)", flush=True)
     result = evaluate(root, out / "eval", n_boot, seed, sensitivity, id_far, headset_only)
 
-    print("[4/4] Summary", flush=True)
+    print("[4/5] Summary", flush=True)
     prov = provenance()
     ctx = {"result": result, "inventory": inv, "deviations": dev, "blocks": blocks,
            "background": bg, "provenance": prov, "root": str(root), "n_used": len(used),
@@ -347,6 +350,9 @@ def run_study(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
                 "sensitivity": sensitivity, "id_far_target": result["id_far_target"],
                 "simulated": result["simulated"], "deviations": dev})
     (out / "run.json").write_text(json.dumps(run, indent=2, default=str), encoding="utf-8")
+    if figures:
+        print("[5/5] Figures", flush=True)
+        make_figures(out)
     return ctx
 
 
@@ -382,7 +388,7 @@ def main() -> int:
     if args.simulate:
         from simulate_cohort import run_cohort
         root = args.out / "cohort"
-        print(f"[0/4] Simulating {args.simulate} participants → {root}", flush=True)
+        print(f"[0/5] Simulating {args.simulate} participants → {root}", flush=True)
         # simulator warnings (no background set, rejected epochs) are noise here
         for name in ("neurolock.biometrics", "neurolock.signal_processing"):
             logging.getLogger(name).setLevel(logging.ERROR)

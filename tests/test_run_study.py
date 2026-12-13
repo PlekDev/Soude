@@ -39,7 +39,10 @@ def test_dry_run_end_to_end(cohort, tmp_path):
     ctx = run_study(cohort, out, n_boot=50, sensitivity=False, headset_only=False,
                     command="test")
     for f in ("summary.md", "inventory.md", "inventory.csv", "manifest.csv", "run.json",
-              "eval/report.md", "eval/metrics.json", "eval/attempts.csv"):
+              "eval/report.md", "eval/metrics.json", "eval/attempts.csv",
+              "figures/captions.md", *(f"figures/{n}.{e}" for n in
+                                       ("fig1_erp", "fig2_h1", "fig3_operating",
+                                        "fig4_decision_time") for e in ("pdf", "png", "csv"))):
         assert (out / f).exists(), f
     summary = (out / "summary.md").read_text(encoding="utf-8")
     assert summary.startswith("> **SIMULATED DATA.**")
@@ -53,6 +56,10 @@ def test_dry_run_end_to_end(cohort, tmp_path):
     # one genuine block per session where the protocol asks for two
     assert ctx["deviations"] and all("genuine 1/2" in d for d in ctx["deviations"])
     assert ctx["background"]["participants"] == 6
+    # Fig. 2 plots exactly the participants of the H1 test
+    with open(out / "figures" / "fig2_h1.csv", encoding="utf-8") as f:
+        assert sum(1 for _ in csv.DictReader(f)) == ctx["result"]["h1"]["n"]
+    assert "SIMULATED" in (out / "figures" / "captions.md").read_text(encoding="utf-8").upper()
 
 
 def test_real_mode_leaves_out_the_simulator(cohort, tmp_path):

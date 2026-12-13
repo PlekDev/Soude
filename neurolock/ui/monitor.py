@@ -24,15 +24,34 @@ import numpy as np
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-    QSizePolicy, QTabWidget, QVBoxLayout, QWidget,
+    QApplication,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QSizePolicy,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
 )
 
 from neurolock.brain_engine import CHANNEL_NAMES, N_CHANNELS, SAMPLE_RATE
 from neurolock.monitor_core import (
-    BANDPASS_PRESETS, NOTCH_PRESETS, ERPAccumulator, LocalSource, LSLSource, SignalRecorder,
-    QUALITY_FLAT, QUALITY_LINE, QUALITY_NOISY, QUALITY_OK,
-    channel_quality, filter_for_display, list_lsl_streams, spectrum,
+    BANDPASS_PRESETS,
+    NOTCH_PRESETS,
+    QUALITY_FLAT,
+    QUALITY_LINE,
+    QUALITY_NOISY,
+    QUALITY_OK,
+    ERPAccumulator,
+    LocalSource,
+    LSLSource,
+    SignalRecorder,
+    channel_quality,
+    filter_for_display,
+    list_lsl_streams,
+    spectrum,
 )
 from neurolock.ui.erp_viewer import ERPViewer
 

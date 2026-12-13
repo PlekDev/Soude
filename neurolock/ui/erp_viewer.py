@@ -11,11 +11,8 @@ from typing import Optional
 
 import numpy as np
 from PyQt6.QtCore import Qt, QTimer, pyqtSlot
-from PyQt6.QtGui import QPainter, QPen, QColor, QFont
-from PyQt6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout,
-    QLabel, QSizePolicy,
-)
+from PyQt6.QtGui import QColor, QFont, QPainter, QPen
+from PyQt6.QtWidgets import QApplication, QHBoxLayout, QLabel, QSizePolicy, QVBoxLayout, QWidget
 
 logger = logging.getLogger(__name__)
 
@@ -143,8 +140,8 @@ class ERPCanvas(QWidget):
 
         # SEM ribbon for target
         if self._t_ms and self._target and self._target_sem:
-            from PyQt6.QtGui import QPolygonF
             from PyQt6.QtCore import QPointF
+            from PyQt6.QtGui import QPolygonF
             ribbon_color = QColor(180, 255, 0, 30)
             poly = []
             for i, (t, a, s) in enumerate(zip(self._t_ms, self._target, self._target_sem)):

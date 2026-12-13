@@ -99,3 +99,20 @@ def test_result_screen(window):
     window._result_screen.show_result(r)
     window._stack.setCurrentWidget(window._result_screen)
     assert window._stack.currentWidget() is window._result_screen
+
+
+def test_debug_viewer_opens_a_session(qapp, tmp_path):
+    import sys
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(root / "analysis"))
+    sys.path.insert(0, str(root))
+    from simulate_cohort import run_cohort
+    from tools.debug_viewer.window import DebugViewer
+    from neurolock.session_schema import find_sessions
+    run_cohort(1, tmp_path, seed=2, defect_rate=0.0, n_genuine=1, verbose=False)
+    session = find_sessions(tmp_path, block_type="genuine")[0]
+    w = DebugViewer(initial_session=session)
+    _wait(300)
+    assert w._session is not None and len(w._session.markers) == 100
+    w.close()

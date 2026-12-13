@@ -205,13 +205,24 @@ Each session's block order and naive-impostor condition (attend 3 other symbols,
 
 ## Evaluation
 
+The whole analysis runs with one command, the same for a dry run and for the study data:
+
 ```bash
-python analysis/evaluate.py --logs logs --out results/eval
+python analysis/run_study.py --simulate 20 --out results/dry_run   # dry run, simulated cohort
+python analysis/run_study.py --logs logs --out results/study       # study data
+```
+
+It writes `summary.md` (provenance: commit, dataset hash, seeds; the parameters fixed by the plan, with any deviation marked; inventory; primary-system FRR / FAR-T1 / FAR-T2 with CIs; H1 and H2 verdicts), `inventory.md` / `inventory.csv` (sessions per participant against the protocol, deviations, incidents, excluded blocks), `manifest.csv` (SHA-256 of every file analysed), `run.json` and the full evaluation in `eval/`. With study data only sessions recorded with the headset (`RealUnicorn`, `FreeUnicorn`, `LSLUnicorn`) are analysed; simulator sessions (`MockUnicorn`, `SimulatedParticipant`) are listed as excluded (`--any-device` keeps them, for tests). The output folder must be new, so every run stays whole. The steps can also be run on their own:
+
+```bash
+python analysis/evaluate.py --logs logs --out results/eval [--headset-only]
 ```
 
 Templates are enrolled **only from each participant's S1 blocks** that passed the quality gate; S2/S3 are only evaluated. With the common password, each genuine block is also scored against every other participant's template (T2, informed impostor); `impostor_naive` blocks give T1. Four systems are compared: baseline amplitude rule, K, K+B (B veto) and the primary system **K+ID**, whose identity model uses the other participants' S1 blocks as background and leaves the attacker of each attempt out of the background and the threshold (a participant needs 5 others for an identity model; attempts without one are left out of the K+ID rates): FRR, FAR-T1, FAR-T2, failure to acquire / enroll, SPRT decision time, and AUC/EER by threshold sweep (labelled optimistic). 95 % intervals come from a participant bootstrap (T2 pairs weighted by both participants). Sensitivity: repetitions per decision and enrollment blocks. Output: `report.md`, `attempts.csv`, `metrics.json`, `roc_T1.png`, `roc_T2.png`. The CNIB September 2026 sessions are excluded.
 
 ### Dry run without the headset
+
+`run_study.py --simulate N` does both steps; separately:
 
 ```bash
 python analysis/simulate_cohort.py --participants 20 --out data/sim_cohort

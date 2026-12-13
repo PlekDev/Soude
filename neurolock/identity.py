@@ -87,14 +87,16 @@ class BackgroundSet:
     def from_sessions(cls, root: str | Path, include_simulated: bool = False) -> "BackgroundSet":
         """Bloques S1 de enrolamiento que pasaron la compuerta, bajo ``root``.
         Excluye las sesiones CNIB de septiembre de 2026 y, salvo que se pida,
-        los datos simulados."""
-        from neurolock.session_schema import enrollment_block, find_sessions, load_session
+        las que no se grabaron con el casco (simulador, MockUnicorn)."""
+        from neurolock.session_schema import (
+            enrollment_block, find_sessions, load_session, recorded_with_headset,
+        )
         blocks: dict[str, list[np.ndarray]] = {}
         for d in find_sessions(root, block_type="enrollment", session_number=1):
             meta, _, _ = load_session(d)
             if "2026-09-07" <= meta["started_at"][:10] <= "2026-09-10":
                 continue
-            if meta["device"].get("type") == "SimulatedParticipant" and not include_simulated:
+            if not include_simulated and not recorded_with_headset(meta):
                 continue
             blk = enrollment_block(d)
             if blk.quality_problem() or not blk.epochs:

@@ -30,7 +30,7 @@ Preguntas descriptivas, sin prueba de hipótesis: FRR, FAR frente a T1, tasa de 
 ### 2.1. Exclusiones (fijadas ahora)
 
 - Las sesiones CNIB del 7 al 10 de septiembre de 2026, con etiquetas genuine/impostor incorrectas: no se usan para nada (calibración, umbrales ni tamaño de efecto).
-- Las sesiones anteriores al esquema (sin `session.json`) y los datos simulados (`device = SimulatedParticipant`).
+- Las sesiones anteriores al esquema (sin `session.json`) y las que no se grabaron con el casco: `device` distinto de `RealUnicorn`, `FreeUnicorn` o `LSLUnicorn` (el simulador queda como `MockUnicorn` o `SimulatedParticipant`). Con `LSLUnicorn`, la hoja de sesión confirma que la fuente era el casco.
 - Los participantes que no completan S1 cuentan como FTE. Si completan S1 pero no S2 o S3, se analiza lo que haya y se reporta cuántos faltan.
 - Los bloques que no pasan la compuerta de calidad **no se excluyen en silencio**: cuentan para la FTA y no reciben decisión.
 - No se excluye ningún bloque por su resultado ni por inspección visual.
@@ -229,5 +229,7 @@ El `noise_scale` 1,4 es provisional. Recalibrarlo con `calibrate_mock_noise.py -
 Comandos del análisis confirmatorio:
 
 ```bash
-python analysis/evaluate.py --logs <datos del estudio> --out results/study --boot 2000 --seed 0
+python analysis/run_study.py --logs <datos del estudio> --out results/study --boot 2000 --seed 0
 ```
+
+Hace inventario frente al protocolo, manifiesto SHA-256 de los datos, evaluación completa (`evaluate.py --headset-only`) y `summary.md` con el commit, la huella de los datos, los parámetros de este plan (marca cualquier desviación) y el veredicto de H1 y H2. Se corre con el árbol de git limpio: el resumen avisa si hay cambios sin commit. El ensayo con `--simulate 20` recorre los mismos pasos.

@@ -53,6 +53,7 @@ from neurolock.decision import ACCEPT  # noqa: E402
 from neurolock.quality import OK, expected_markers  # noqa: E402
 from neurolock.session_schema import (  # noqa: E402
     _check_processing, _records, enrollment_block, find_sessions, load_session,
+    recorded_with_headset,
 )
 from neurolock.signal_processing import AuthenticationPipeline  # noqa: E402
 
@@ -85,8 +86,10 @@ def _excluded(meta: dict) -> bool:
     return EXCLUDED_DATES[0] <= day <= EXCLUDED_DATES[1]
 
 
-def load_study(root: Path) -> tuple[dict[str, list[Path]], list[AuthBlock], list[str]]:
-    """(S1 enrollment dirs by subject, authentication blocks, notes)."""
+def load_study(root: Path, headset_only: bool = False
+               ) -> tuple[dict[str, list[Path]], list[AuthBlock], list[str]]:
+    """(S1 enrollment dirs by subject, authentication blocks, notes).
+    headset_only: leave out sessions not recorded with the headset."""
     enroll_dirs: dict[str, list[Path]] = {}
     blocks, notes = [], []
     for d in find_sessions(root):
@@ -98,6 +101,10 @@ def load_study(root: Path) -> tuple[dict[str, list[Path]], list[AuthBlock], list
             continue
         if _excluded(meta):
             notes.append(f"excluded (CNIB Sept 2026): {d}")
+            continue
+        if headset_only and not recorded_with_headset(meta):
+            notes.append(f"excluded (not recorded with the headset: "
+                         f"{meta['device'].get('type')}): {d}")
             continue
         subj, kind = meta["subject_id"], meta["block_type"]
         if kind == "enrollment":
@@ -115,7 +122,7 @@ def load_study(root: Path) -> tuple[dict[str, list[Path]], list[AuthBlock], list
         pipe.ingest_raw(recs)
         q = pipe.assess_quality(expected_markers(meta["paradigm"]))
         blocks.append(AuthBlock(d, subj, meta["session_number"], kind, targets, recs, pipe,
-                                q.verdict, meta["device"].get("type") == "SimulatedParticipant",
+                                q.verdict, not recorded_with_headset(meta),
                                 meta.get("impostor_id") or ""))
     return enroll_dirs, blocks, notes
 
@@ -498,17 +505,19 @@ def plot_rocs(out: Path, rocs: dict) -> None:
 
 
 def evaluate(root: Path, out: Path, n_boot: int = 2000, seed: int = 0,
-             sensitivity: bool = True, id_far: float = None) -> dict:
+             sensitivity: bool = True, id_far: float = None,
+             headset_only: bool = False) -> dict:
     """id_far: FAR target of the identity threshold on S1 (default: the
-    operating point, neurolock.identity.Z_FAR_TARGET)."""
+    operating point, neurolock.identity.Z_FAR_TARGET).  headset_only: leave
+    out sessions recorded with the simulator."""
     return _evaluate(root, out, n_boot, seed, sensitivity,
-                     Z_FAR_TARGET if id_far is None else id_far)
+                     Z_FAR_TARGET if id_far is None else id_far, headset_only)
 
 
 def _evaluate(root: Path, out: Path, n_boot: int, seed: int,
-              sensitivity: bool, id_far: float) -> dict:
+              sensitivity: bool, id_far: float, headset_only: bool = False) -> dict:
     out.mkdir(parents=True, exist_ok=True)
-    enroll_dirs, blocks, notes = load_study(root)
+    enroll_dirs, blocks, notes = load_study(root, headset_only)
     if not enroll_dirs:
         raise SystemExit(f"No S1 enrollment sessions under {root}")
     templates, tpl_info, ident = build_templates(enroll_dirs, id_far=id_far)
@@ -568,9 +577,12 @@ def main() -> int:
     ap.add_argument("--no-sensitivity", action="store_true")
     ap.add_argument("--id-far", type=float, default=None,
                     help=f"FAR target of the identity threshold on S1 (default {Z_FAR_TARGET})")
+    ap.add_argument("--headset-only", action="store_true",
+                    help="leave out sessions recorded with the simulator")
     args = ap.parse_args()
     logging.basicConfig(level=logging.WARNING)
-    evaluate(args.logs, args.out, args.boot, args.seed, not args.no_sensitivity, args.id_far)
+    evaluate(args.logs, args.out, args.boot, args.seed, not args.no_sensitivity, args.id_far,
+             args.headset_only)
     print((args.out / "report.md").read_text(encoding="utf-8"))
     return 0
 

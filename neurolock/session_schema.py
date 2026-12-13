@@ -38,6 +38,15 @@ SCHEMA_VERSION = 2          # 2: quality gate (verdict ABORT, sync, rules)
 BLOCK_TYPES = ("enrollment", "genuine", "impostor_naive")
 DECISIONS = ("ACCEPT", "REJECT", "RETRY", "ABORT", "NONE")   # NONE = enrollment block
 PSEUDONYM_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
+# Fuentes de EEG del casco (session.json → device.type).  MockUnicorn y
+# SimulatedParticipant son el simulador.  LSLUnicorn recibe lo que emita otra
+# máquina, que puede ser el casco o tools/lsl_sender.py --mock: la hoja de
+# sesión debe decir cuál fue.
+HEADSET_DEVICES = ("RealUnicorn", "FreeUnicorn", "LSLUnicorn")
+
+
+def recorded_with_headset(meta: dict) -> bool:
+    return (meta.get("device") or {}).get("type") in HEADSET_DEVICES
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 

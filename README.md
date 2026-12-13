@@ -624,7 +624,18 @@ P300 detection uses **Cz/Pz/Oz**; the classifiers (K, identity) use all 8 channe
 
 ## Team
 
-Built at the **Br41n.IO Hackathon** by team **SOUDE**:
+### Research and development
+
+The P300 authentication research and the current system:
+
+- [Aaron Emmanuel Hernández Rodriguez](https://github.com/AaronHero03)
+- [Andrés Guzmán Pérez](https://github.com/andyys27)
+- [Diego Martín Lizárraga Sánchez](https://github.com/DiegoLizarraga)
+- [Victor André Velázquez Salcido](https://github.com/Victor-123321)
+
+### Br41n.IO Hackathon team
+
+The project started at the **Br41n.IO Hackathon** with team **SOUDE**:
 
 - [Aaron Emmanuel Hernández Rodriguez](https://github.com/AaronHero03)
 - [Angel Landin Lopez](https://github.com/AngelLandin)
@@ -641,7 +652,7 @@ Built at the **Br41n.IO Hackathon** by team **SOUDE**:
 
 ## License
 
-The code is released under the [MIT License](LICENSE), © 2026 the Soude contributors listed under [Team](#team).
+The code is released under the [MIT License](LICENSE), © 2026 the Soude contributors (the authors in the git history; see also [Team](#team)).
 
 Not covered by the MIT License:
 

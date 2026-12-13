@@ -59,7 +59,7 @@ The g.tec Unicorn Hybrid Black records 8 channels at $f_s = 250$ Hz. The electro
 where $\mathbf{s}_{y}(t)$ is the response time-locked to a stimulus of class $y$ (target or non-target). The term $\mathbf{n}_k(t)$ is everything else: ongoing background EEG, which is much larger than an ERP; artifacts from eye blinks, eye movements and muscles; and 60 Hz mains interference. Background EEG is roughly zero-mean with respect to stimulus onset. If the noise is also independent across trials with variance $\sigma^2$, the average of $N$ trials,
 
 ```math
-\bar{\mathbf{x}}(t) = \frac{1}{N}\sum_{k=1}^{N}\mathbf{x}_k(t) = \mathbf{s}(t) + \frac{1}{N}\sum_{k=1}^{N}\mathbf{n}_k(t), \qquad \operatorname{Var}\big[\bar{\mathbf{x}}(t)\big] = \frac{\sigma^2}{N},
+\bar{\mathbf{x}}(t) = \frac{1}{N}\sum_{k=1}^{N}\mathbf{x}_k(t) = \mathbf{s}(t) + \frac{1}{N}\sum_{k=1}^{N}\mathbf{n}_k(t), \qquad \mathrm{Var}\big[\bar{\mathbf{x}}(t)\big] = \frac{\sigma^2}{N},
 ```
 
 keeps the evoked response and shrinks the noise standard deviation by $\sqrt{N}$. With the 15 password epochs of a block, amplitude SNR improves by $\sqrt{15}\approx 3.9$, about 11.8 dB. This is why each password image is shown 5 times.
@@ -137,7 +137,7 @@ This gives $16\times 8 = 128$ features $\mathbf{f}\in\mathbb{R}^{128}$ covering 
 There are 128 dimensions and only a few hundred epochs (75 of them targets with 5 enrollment blocks), so the sample covariance $\mathbf{S}$ is poorly conditioned. The code uses the **Ledoit–Wolf shrinkage** estimator [Ledoit & Wolf 2004]:
 
 ```math
-\hat{\boldsymbol{\Sigma}} = (1-\gamma)\,\mathbf{S} + \gamma\,\nu\,\mathbf{I}, \qquad \nu = \frac{\operatorname{tr}\mathbf{S}}{d},\quad d = 128 .
+\hat{\boldsymbol{\Sigma}} = (1-\gamma)\,\mathbf{S} + \gamma\,\nu\,\mathbf{I}, \qquad \nu = \frac{\mathrm{tr}\mathbf{S}}{d},\quad d = 128 .
 ```
 
 The shrinkage $\gamma\in[0,1]$ is chosen analytically to minimize the expected squared error. In code this is scikit-learn's `LinearDiscriminantAnalysis(solver="lsqr", shrinkage="auto")`. Its decision function is the log posterior odds, $\ell(\mathbf{f}) + \ln(\pi_1/\pi_0)$, with the class proportions of the training set as priors. The code subtracts $\ln(\pi_1/\pi_0)$ to recover the pure likelihood ratio $\ell$. Priors are not evidence, and the sequential test below needs likelihood ratios only.
@@ -149,7 +149,7 @@ The shrinkage $\gamma\in[0,1]$ is chosen analytically to minimize the expected s
 Non-password images are non-targets under both hypotheses, so their likelihood ratio is 1 and they carry no evidence. The test accumulates only the password epochs $j = 1, 2, \dots$, in presentation order, each log-likelihood ratio clipped to $[-c, c]$ with $c = 1$:
 
 ```math
-S_n = \sum_{j=1}^{n}\operatorname{clip}\big(\ell(\mathbf{f}_j),\,-c,\,c\big).
+S_n = \sum_{j=1}^{n}\mathrm{clip}\big(\ell(\mathbf{f}_j),\,-c,\,c\big).
 ```
 
 It stops at the first $n$ at which $S_n$ crosses a threshold:
@@ -185,7 +185,7 @@ The background set excludes the user. In the evaluation it also excludes the att
 **Score** of an attempt: the clipped sum over all clean password epochs (not sequential):
 
 ```math
-s = \sum_{j\in\mathcal{T}}\operatorname{clip}\big(\ell_{\text{ID}}(\mathbf{f}_j),\,-1,\,1\big).
+s = \sum_{j\in\mathcal{T}}\mathrm{clip}\big(\ell_{\text{ID}}(\mathbf{f}_j),\,-1,\,1\big).
 ```
 
 **Threshold.** It is set using only S1 data, in four steps:
@@ -225,8 +225,8 @@ This rule decides when there is no enrolled template, and it is the reference sy
 ```
 
 Two quantities come from it:
-- the P300 amplitude, $\Delta = \operatorname{mean}_{n\in[62,125)}\delta[n]$, the mean over 248–500 ms;
-- the noise floor, $\sigma_{\text{early}} = \operatorname{std}_{n\in[0,62)}\delta[n]$, over 0–248 ms after the stimulus, where no cognitive ERP is expected.
+- the P300 amplitude, $\Delta = \mathrm{mean}_{n\in[62,125)}\delta[n]$, the mean over 248–500 ms;
+- the noise floor, $\sigma_{\text{early}} = \mathrm{std}_{n\in[0,62)}\delta[n]$, over 0–248 ms after the stimulus, where no cognitive ERP is expected.
 
 Access is granted if and only if both conditions hold:
 
@@ -241,7 +241,7 @@ The sign matters: a negative difference is not a P300. The rule uses the window 
 The primary system is **K + ID**:
 
 ```math
-\text{ACCEPT} \iff \big(S_n \ge A\big)\ \wedge\ \big(s \ge \tau_u\big)\quad[\wedge\ (B \ge b^{\star}) \text{ only if } \texttt{SOUDE\_B\_VETO}=1].
+\text{ACCEPT} \iff \big(S_n \ge A\big)\ \wedge\ \big(s \ge \tau_u\big)\quad[\wedge\ (B \ge b^{\star}) \text{ only if } \text{SOUDE\_B\_VETO}=1].
 ```
 
 Suppose the two factors were independent. Then $\text{FAR} = \text{FAR}_K\cdot\text{FAR}_{\text{ID}}$ and $\text{FRR} = 1-(1-\text{FRR}_K)(1-\text{FRR}_{\text{ID}})$. Against an informed impostor $\text{FAR}_K \approx 1-\text{FRR}_K$, so $\text{FAR}_{T2} \approx \text{FAR}_{\text{ID}}$, which is close to $\varphi$ by construction. Against a naive impostor, K does the work. Both scores are computed from the same epochs, so independence is only an approximation; the evaluation measures the actual joint rates.
@@ -277,7 +277,7 @@ where the constant $a$ absorbs $\delta_{\min}$. The fastest packets give the tig
 \hat{a} = \min_{j\,\in\,\text{last 5 s}}\Big(t_j - \frac{k_j}{f_s}\Big).
 ```
 
-A stimulus shown at time $t$ is then assigned the sample $\hat{n}(t) = \max\big(n_{\text{received}},\ \operatorname{round}((t-\hat{a})f_s)\big)$. Until 50 packets (about 0.8 s) have arrived, the code uses the count of samples received so far. The arrival clock removes the read-block delay (4 samples = 16 ms) and transmission jitter. What remains is a constant latency: the display delay plus $\delta_{\min}$. It is the same for enrollment and authentication, so it does not bias the comparison, and only a photodiode can measure it.
+A stimulus shown at time $t$ is then assigned the sample $\hat{n}(t) = \max\big(n_{\text{received}},\ \mathrm{round}((t-\hat{a})f_s)\big)$. Until 50 packets (about 0.8 s) have arrived, the code uses the count of samples received so far. The arrival clock removes the read-block delay (4 samples = 16 ms) and transmission jitter. What remains is a constant latency: the display delay plus $\delta_{\min}$. It is the same for enrollment and authentication, so it does not bias the comparison, and only a photodiode can measure it.
 
 ### 13. Template protection
 

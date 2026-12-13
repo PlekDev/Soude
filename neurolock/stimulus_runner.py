@@ -18,7 +18,6 @@ logger = logging.getLogger(__name__)
 # ── Timing ─────────────────────────────────────────────────────────────────────
 SOA_S           = 0.500    # Stimulus Onset Asynchrony: image visible for 500 ms
 BLANK_S         = 0.075    # Brief blank between images (reduces visual smear)
-MIN_ISI_S       = SOA_S    # Inter-stimulus interval lower bound
 TOTAL_IMAGES    = 20       # Images per sequence
 N_TARGETS       = 3        # Password images (appear once each guaranteed)
 TARGET_REPEATS    = 5      # Repetitions per target image

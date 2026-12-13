@@ -161,7 +161,7 @@ Inside each block folder:
 - `eeg.csv` — the same 8 EEG channels as a table (`sample_index`, `time_s` from the first stimulus, `Fz … PO8`, `stimulus`, `is_target`), for a spreadsheet or quick plots
 - `summary.txt` — human-readable summary
 
-`find_sessions("logs", subject_id="P01", block_type="genuine")` and `load_continuous(dir)` are in `neurolock/session_schema.py`. Sessions saved flat (`logs/<id>/`) by an earlier version: `python tools/reorganize_logs.py` previews the move, `--apply` does it.
+`find_sessions("logs", subject_id="P01", block_type="genuine")` and `load_continuous(dir)` are in `neurolock/session_schema.py`.
 
 **Quality gate** (`neurolock/quality.py`, same rules live, in enrollment and offline): before any decision every block gets `OK`, `RETRY` (transient: > 50 % epochs rejected or < 5 valid epochs per class — the participant tries again) or `ABORT` (setup: a flat or persistently noisy channel, marker–sample misalignment > 20 ms, sampling rate off by > 1 %, missing stimuli — the experimenter fixes it). RETRY/ABORT carry no decision and count toward the failure-to-acquire rate; the report (per-channel σ, sync residual and estimated rate) goes into `session.json`, and `reassess(dir)` recomputes it. The 20 ms sync tolerance is provisional until the timing is measured with the headset (§5.4); a constant display→EEG latency needs a photodiode and is not detected here.
 
@@ -230,8 +230,6 @@ python analysis/evaluate.py --logs data/sim_cohort --out results/sim_eval
 ```
 
 Simulated participants differ in P300 latency, width, amplitude, topography, an individual N2 and noise, with day-to-day variation, and follow the ethics protocol (S1: 5 valid enrollment blocks; S2/S3: 2 genuine blocks + one naive impostor attending 3 other symbols or none, in random order). 5 % of blocks get a defect (flat channel, noise bursts, shifted markers) to exercise the quality gate. Everything is saved with the real session schema (device `SimulatedParticipant`, ground truth in `truth.json`) and the report is stamped **SIMULATED DATA**: it tests the analysis, it is not a result of the system.
-
-`analysis/run_analysis.py` / `load_sessions.py` are the older amplitude-only analysis, kept for sessions recorded before the schema.
 
 ## Key parameters
 

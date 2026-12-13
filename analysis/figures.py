@@ -217,7 +217,7 @@ def _place_labels(fig, ax, labels: list[tuple[str, float, float]]) -> None:
     frame = ax.get_window_extent(r)
     pts = [ax.transData.transform((x, y)) for _, x, y in labels]
     taken = []
-    for (label, x, y), (px, py) in zip(labels, pts):
+    for label, x, y in labels:
         best = None
         for dx, dy, ha, va in _OFFSETS:
             t = ax.annotate(label, (x, y), xytext=(dx, dy), textcoords="offset points",
@@ -338,7 +338,7 @@ def make_figures(run_dir: Path) -> Path:
         "genuine blocks; blue: median. H1: one-sided Wilcoxon signed-rank test.", "",
         "**Fig. 3.** Operating points: FRR against FAR for informed impostors (T2) per "
         "system, 95 % CI by participant bootstrap. Templates enrolled only from session 1. "
-        f"FAR for naive impostors (T1) is in Table X.", "",
+        "FAR for naive impostors (T1) is in Table X.", "",
         "**Fig. 4.** Cumulative fraction of SPRT decisions by time ("
         + ", ".join(f"{k}: n = {v}" for k, v in n_dt.items())
         + " attempts). Attempts whose evidence runs out are rejected at the end of the block.",

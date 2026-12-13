@@ -23,13 +23,12 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
-from PyQt6.QtCore import Qt, QPointF, QRectF, pyqtSlot
+from PyQt6.QtCore import Qt
 from PyQt6.QtGui import (
     QColor, QFont, QPainter, QPainterPath, QPen, QBrush,
-    QLinearGradient,
 )
 from PyQt6.QtWidgets import (
-    QApplication, QComboBox, QFrame, QGridLayout, QHBoxLayout,
+    QApplication, QComboBox, QFrame, QHBoxLayout,
     QLabel, QMainWindow, QPushButton, QScrollArea, QSizePolicy,
     QSplitter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
     QHeaderView, QAbstractItemView,
@@ -53,7 +52,6 @@ class C:
     BORDER    = "#1a2e42"
     TARGET    = "#00e676"
     NONTARGET = "#ff5252"
-    P300_ZONE = "#00e5ff"
 
 # Canonical montage from the acquisition core (single source of truth)
 from neurolock.brain_engine import CHANNEL_NAMES as CH_NAMES, P300_CHANNELS as P300_CH
@@ -210,13 +208,6 @@ def mono_label(text: str, size: int = 10, color: str = C.TEXT_LO) -> QLabel:
         f"font-size:{size}px; background:transparent; border:none;"
     )
     return lbl
-
-
-def divider() -> QFrame:
-    f = QFrame()
-    f.setFixedHeight(1)
-    f.setStyleSheet(f"background:{C.BORDER};")
-    return f
 
 
 def section_header(text: str) -> QLabel:
@@ -650,7 +641,6 @@ class ERPPanel(QWidget):
                 poly.append(QPointF(x, y))
             painter.setBrush(QBrush(QColor(0, 230, 118, 35)))
             painter.setPen(Qt.PenStyle.NoPen)
-            from PyQt6.QtGui import QPolygonF
             painter.drawPolygon(QPolygonF(poly))
 
         # Non-target waveform

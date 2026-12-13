@@ -525,10 +525,6 @@ class RingBuffer:
         self._lock = threading.RLock()
 
     @property
-    def write_head(self) -> int:
-        return self._write_head
-
-    @property
     def total_written(self) -> int:
         return self._total_written
 
@@ -816,19 +812,6 @@ class BrainEngine:
     def clear_markers(self) -> None:
         with self._markers_lock:
             self._markers.clear()
-
-    def get_epoch(self, marker: StimulusMarker, duration_s: float = 0.8) -> Optional[np.ndarray]:
-        """
-        Retorna la ventana EEG correspondiente a un marcador (n_samples, 8)
-        manteniendo compatibilidad con el pipeline de clasificación P300.
-        """
-        n_samples = int(duration_s * SAMPLE_RATE)
-        return self._buffer.read_eeg_from(marker.buffer_index, n_samples)
-
-    def get_epoch_packet(self, marker: StimulusMarker, duration_s: float = 0.8) -> Optional[UnicornDataPacket]:
-        """Retorna el paquete completo (EEG + Kinematics + Battery) para un marcador dado."""
-        n_samples = int(duration_s * SAMPLE_RATE)
-        return self._buffer.read_from(marker.buffer_index, n_samples)
 
     @property
     def buffer(self) -> RingBuffer:

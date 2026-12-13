@@ -13,8 +13,9 @@ docs/SECURITY.md §4.5:
     50 ms × 8 canales).  Es un promedio compacto: **no guarda EEG crudo**.
   • ``compare``: B = correlación de Pearson entre la onda diferencia de la
     sesión y la de la plantilla, solo en las ventanas de 250–500 ms y en los
-    8 canales (``identity_features``).  analysis/b_window_experiment.py
-    (ruido del simulador con escala provisional, P300 realista
+    8 canales (``identity_features``).  Experimento de ventanas (script
+    retirado, en el historial de git: analysis/b_window_experiment.py;
+    ruido del simulador con escala provisional, P300 realista
     de σ 60 ms, impostor informado con otra latencia y topografía): todas
     las variantes separan legítimo de impostor en 10/10 repeticiones; la
     ventana P300 da el mayor margen (6 µV: legítimo 0.56 vs impostor −0.26

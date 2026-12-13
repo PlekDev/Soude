@@ -28,7 +28,7 @@ from PyQt6.QtGui import (
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QLabel, QPushButton,
     QVBoxLayout, QHBoxLayout, QStackedWidget, QFrame, QGraphicsDropShadowEffect,
-    QGraphicsOpacityEffect, QGridLayout, QProgressBar, QMessageBox,
+    QGraphicsOpacityEffect, QGridLayout, QMessageBox,
     QInputDialog, QLineEdit, QSpinBox, QComboBox,
 )
 
@@ -377,7 +377,6 @@ class ParadigmWorker(QObject):
 class GlowButton(QPushButton):
     def __init__(self, text: str, accent: str = Colors.ACCENT, parent=None):
         super().__init__(text, parent)
-        self._accent = accent
         self.setFixedHeight(46)
         shadow = QGraphicsDropShadowEffect(self)
         shadow.setBlurRadius(12)
@@ -410,18 +409,7 @@ class GlowButton(QPushButton):
 
 
 class ScanlineWidget(QWidget):
-    """Background widget that draws an animated neural-net / scanline effect."""
-
-    def __init__(self, parent=None):
-        super().__init__(parent)
-        self._phase = 0.0
-        self._timer = QTimer(self)
-        self._timer.timeout.connect(self._tick)
-        self._timer.start(33)   # ~30 fps background
-
-    def _tick(self):
-        self._phase += 0.005
-        self.update()
+    """Static home-screen background: dot grid and a soft glow at the top."""
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -475,23 +463,6 @@ class StimulusScreen(QWidget):
         self._img_label.setMinimumSize(600, 600)
         self._layout.addWidget(self._img_label)
 
-        self._progress = QProgressBar(self)
-        self._progress.setFixedHeight(4)
-        self._progress.setRange(0, 100)
-        self._progress.setTextVisible(False)
-        self._progress.setStyleSheet(f"""
-            QProgressBar {{
-                background: {Colors.BG_PANEL};
-                border: 1px solid rgba(180, 255, 0, 0.2);
-                border-radius: 3px;
-            }}
-            QProgressBar::chunk {{
-                background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #4dff00, stop:1 {Colors.ACCENT});
-                border-radius: 3px;
-            }}
-        """)
-        self._layout.addWidget(self._progress)
 
         self._status = QLabel("Preparing…", self)
         self._status.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -525,9 +496,6 @@ class StimulusScreen(QWidget):
         self._status.setText("")
         self._img_label.repaint()
 
-    def set_progress(self, value: int):
-        self._progress.setValue(value)
-
     def set_status(self, text: str, color: str = Colors.TEXT_LO):
         self._status.setText(text)
         self._status.setStyleSheet(
@@ -559,8 +527,8 @@ class ResultScreen(QWidget):
         self._icon = QLabel("", self)
         self._icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._icon.setStyleSheet(
-            f"font-size: 64px; font-weight: 700; "
-            f"font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif;"
+            "font-size: 64px; font-weight: 700; "
+            "font-family: 'Segoe UI Symbol', 'Segoe UI', sans-serif;"
         )
         left.addWidget(self._icon)
 

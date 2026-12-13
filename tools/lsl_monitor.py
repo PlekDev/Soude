@@ -10,7 +10,6 @@ Reemplaza a los antiguos receiver_LSL.py y print_data.py:
 import argparse
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

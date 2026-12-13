@@ -208,19 +208,6 @@ class EpochExtractor:
             return None, "artifact"
         return epoch, ""
 
-    def extract(
-        self,
-        marker: StimulusMarker,
-        pre_samples: int = BASELINE_SAMPLES,
-        reject_artifacts: bool = True,
-    ) -> Optional[np.ndarray]:
-        """(EPOCH_SAMPLES, N_CHANNELS) or None if unavailable / artifact."""
-        raw, _ = self.read_raw(marker, pre_samples)
-        if raw is None:
-            return None
-        epoch, _ = self.process_raw(raw, pre_samples, reject_artifacts)
-        return epoch
-
 
 # ── Signal Averager ────────────────────────────────────────────────────────────
 
@@ -279,7 +266,6 @@ def compute_snr_db(target_peak: float, nontarget_peak: float, noise_std: float) 
     # Si la diferencia es negativa o nula, el SNR del P300 (que debe ser positivo) es inexistente.
     if delta <= 0.0:
         return -99.0
-        1
     signal_power = delta ** 2
     noise_power = max(noise_std ** 2, 1e-9)
     return float(10.0 * np.log10(signal_power / noise_power))
@@ -540,8 +526,8 @@ class AuthenticationPipeline:
                 decision = REJECT
         if self._template is not None:
             # Identity factor (B), computed over the whole session.  By default
-            # it is ADVISORY (logged, no veto).  In the simulation
-            # (analysis/decision_simulation.py) the user-specific
+            # it is ADVISORY (logged, no veto; docs/PlanAnalisis.md §9.3).  In
+            # an early simulation (script retired) the user-specific
             # K already rejected every informed impostor, so a B veto only
             # added false rejections (8 µV P300: genuine 90 % → 70 %).  Whether
             # B adds protection with real people is what the study must show.

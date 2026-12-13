@@ -1,13 +1,13 @@
 """
 filters.py
 
-Construcción y aplicación de filtros digitales (Butterworth + Notch) en formato SOS.
+Construcción de filtros digitales (Butterworth + Notch) en formato SOS.
 """
 
 from __future__ import annotations
 
 import numpy as np
-from scipy.signal import butter, iirnotch, sosfilt, tf2sos
+from scipy.signal import butter, iirnotch, tf2sos
 
 from neurolock.brain_engine import SAMPLE_RATE
 
@@ -30,14 +30,6 @@ def build_notch_sos(
     return tf2sos(b, a)
 
 
-def build_passthought_sos(
-    low: float = 8.0,
-    high: float = 30.0,
-    order: int = 4,
-    fs: float = SAMPLE_RATE,
-) -> np.ndarray:
-    return butter(order, [low, high], btype="bandpass", fs=fs, output="sos")
-
 # Cadenas preconfiguradas
 
 def build_p300_chain(
@@ -50,21 +42,3 @@ def build_p300_chain(
         build_notch_sos(freq=notch_freq),
         build_bandpass_sos(low=bp_low, high=bp_high),
     ]
-
-def build_mu_beta_chain(notch_freq: float = 60.0) -> list[np.ndarray]:
-    return [
-        build_notch_sos(freq=notch_freq),
-        build_passthought_sos(),
-    ]
-
-# Aplicacion
-def apply_filter_chain(
-    data: np.ndarray,
-    sos_chain: list[np.ndarray],
-    axis: int = 0,
-) -> np.ndarray:
-    
-    out = data.astype(np.float64)
-    for sos in sos_chain:
-        out = sosfilt(sos, out, axis=axis)
-    return out

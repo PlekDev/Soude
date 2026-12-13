@@ -41,6 +41,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from neurolock.hardware import P300_CHANNELS, SAMPLE_RATE  # noqa: E402
 from neurolock.session_schema import _records, load_session  # noqa: E402
+from neurolock.stimulus_runner import BLOCK_DURATION_S  # noqa: E402
 from neurolock.signal_processing import (  # noqa: E402
     EPOCH_SAMPLES, P300_OFFSET_S, P300_ONSET_S, AuthenticationPipeline,
 )
@@ -50,7 +51,6 @@ BLUE, ORANGE, AQUA = "#257de0", "#f47230", "#00b894"
 INK, INK2 = "#191919", "#666666"
 GRID, AXIS, MUTED, WASH = "#e7e7e7", "#c2c2c2", "#9c9c9c", "#efefef"
 COL_W = 3.5                       # in: one IEEE column
-BLOCK_S = 100 * 0.575             # stimuli × SOA: one full block
 SYSTEM_LABELS = {"baseline": "Amplitude rule", "K": "K", "K+B": "K+B", "K+ID": "K+ID"}
 
 STYLE = {
@@ -284,8 +284,8 @@ def fig_decision_time(attempts, out: Path, simulated: bool) -> dict:
     series = [("genuine", "Genuine", BLUE, "-"), ("T2", "Informed impostor (T2)", ORANGE, "--"),
               ("T1", "Naive impostor (T1)", AQUA, ":")]
     fig, ax = plt.subplots(figsize=(COL_W, 2.0))
-    ax.axvline(BLOCK_S, color=INK2, lw=0.8, ls=(0, (6, 4)), zorder=1)
-    ax.annotate(f"block end, {BLOCK_S:.1f} s", (BLOCK_S, 0.5), xytext=(-3, 0),
+    ax.axvline(BLOCK_DURATION_S, color=INK2, lw=0.8, ls=(0, (6, 4)), zorder=1)
+    ax.annotate(f"block end, {BLOCK_DURATION_S:.1f} s", (BLOCK_DURATION_S, 0.5), xytext=(-3, 0),
                 textcoords="offset points", ha="right", va="center", rotation=90,
                 fontsize=6, color=INK2)
     rows, n = [], {}
@@ -300,7 +300,7 @@ def fig_decision_time(attempts, out: Path, simulated: bool) -> dict:
                 label=label, zorder=3)
         rows += [{"kind": kind, "decision_time_s": float(a), "cumulative_fraction": float(b)}
                  for a, b in zip(t, y)]
-    ax.set_xlim(0, BLOCK_S * 1.04)
+    ax.set_xlim(0, BLOCK_DURATION_S * 1.04)
     ax.set_ylim(0, 1.02)
     ax.set_xlabel("Time to SPRT decision (s)")
     ax.set_ylabel("Cumulative fraction")

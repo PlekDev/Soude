@@ -6,7 +6,8 @@ from PyQt6.QtCore import Qt, pyqtSlot
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
-from neurolock.ui.stimuli import IMAGE_COUNT, render_stimulus_pixmap
+from neurolock.stimulus_runner import TOTAL_IMAGES
+from neurolock.ui.stimuli import render_stimulus_pixmap
 from neurolock.ui.theme import Colors
 
 # ── Stimulus Flash Screen ──────────────────────────────────────────────────────
@@ -43,7 +44,7 @@ class StimulusScreen(QWidget):
         self._preload_images()
 
     def _preload_images(self):
-        for img_id in range(IMAGE_COUNT):
+        for img_id in range(TOTAL_IMAGES):
             self._cache[img_id] = render_stimulus_pixmap(img_id, 480)
 
     @pyqtSlot(int, bool)

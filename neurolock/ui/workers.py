@@ -10,8 +10,7 @@ from PyQt6.QtCore import QObject, pyqtSignal
 from neurolock.brain_engine import BrainEngine
 from neurolock.data_logger import SessionLogger
 from neurolock.signal_processing import EPOCH_DURATION_S, AuthenticationPipeline, AuthResult
-from neurolock.stimulus_runner import ParadigmConfig, StimulusRunner
-from neurolock.ui.stimuli import IMAGE_COUNT
+from neurolock.stimulus_runner import TOTAL_IMAGES, ParadigmConfig, StimulusRunner
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +39,7 @@ class EnrollmentBlockWorker(QObject):
                 self._engine, self._password_ids,
                 on_show=lambda i, t: self.sig_show_image.emit(i, t),
                 on_blank=lambda: self.sig_show_blank.emit(),
-                total_images=IMAGE_COUNT,
+                total_images=TOTAL_IMAGES,
                 session_logger=log,
             )
             self.sig_done.emit(block)
@@ -75,7 +74,7 @@ class ParadigmWorker(QObject):
         self._pipeline.set_targets(password_ids)
 
         cfg = ParadigmConfig(
-            total_images=IMAGE_COUNT,
+            total_images=TOTAL_IMAGES,
             n_targets=len(password_ids),
         )
         self._cfg = cfg

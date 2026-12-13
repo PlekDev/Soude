@@ -26,38 +26,58 @@ Born at the **Br41n.IO Hackathon** (team SOUDE); now under active development to
 
 ```text
 Soude/
-├── run.py                     # entry point:  python run.py
+├── run.py                       # entry point:  python run.py
 ├── requirements.txt
-├── .env.example               # plantilla de configuración (copiar a .env)
-├── conftest.py
-├── neurolock/                 # paquete núcleo
-│   ├── brain_engine.py        # RealUnicorn / MockUnicorn / LSLUnicorn + RingBuffer
-│   ├── filters.py             # filtros SOS (P300 1–10 Hz, mu/beta 8–30 Hz, notch 60 Hz)
-│   ├── signal_processing.py   # épocas, promediado, AuthenticationPipeline
-│   ├── decision.py            # clasificador de época (LDA) + SPRT  → score K
-│   ├── biometrics.py          # enrolamiento, plantilla cifrada, comparador → score B
-│   ├── identity.py            # factor de identidad (K + ID) y conjunto de fondo cifrado
-│   ├── enrollment.py          # un bloque de enrolamiento (app y CLI)
-│   ├── monitor_core.py        # fuentes local/LSL, calidad, espectro, ERP en vivo
-│   ├── stimulus_runner.py     # paradigma oddball con timing sub-ms
-│   ├── data_logger.py         # sesiones a logs/<timestamp>/
-│   ├── signal_quality.py      # heurístico de impedancia por varianza
-│   └── ui/                    # app PyQt6 (app.py), Signal Monitor (monitor.py), visor ERP
-├── analysis/                  # evaluación del estudio + experimentos
-│   ├── evaluate.py            # S1 → S2/S3: FRR, FAR T1/T2, FTA, bootstrap por participante
-│   ├── simulate_cohort.py     # cohorte simulada con el protocolo completo (ensayo sin casco)
-│   ├── decision_simulation.py # baseline vs K vs B vs K+B en simulación (rango de ruido)
-│   └── calibrate_mock_noise.py# escala de ruido del simulador desde EEG real (sin etiquetas)
-├── tools/                     # utilerías standalone
-│   ├── enroll.py              # enrolamiento biométrico por consola
-│   ├── debug_viewer.py        # inspector post-mortem de sesiones grabadas
-│   ├── lsl_sender.py          # emisor LSL (modo dos máquinas)
-│   └── lsl_monitor.py         # monitor de consola (--source mock|lsl|real)
-├── tests/                     # pytest
-├── assets/                    # fuentes, íconos (imágenes 00–19.png opcionales)
-├── docs/                      # ARCHITECTURE.md (playbook del hackathon), guiones
-├── data/                      # datasets y modelos generados (fuera de git)
-└── logs/                      # sesiones grabadas (fuera de git)
+├── .env.example                 # plantilla de configuración (copiar a .env)
+├── neurolock/                   # paquete núcleo
+│   ├── hardware.py              # Unicorn: 250 Hz, montaje de 8 canales, paquete de datos
+│   ├── devices.py               # fuentes: RealUnicorn, FreeUnicorn (serie), LSLUnicorn, MockUnicorn
+│   ├── brain_engine.py          # adquisición: búfer circular y marcadores sincronizados
+│   ├── stimulus_runner.py       # paradigma oddball (tiempos, 20 imágenes, 100 estímulos)
+│   ├── filters.py               # filtros SOS (P300 1–10 Hz, notch 60 Hz)
+│   ├── signal_processing.py     # épocas, promediado, AuthenticationPipeline
+│   ├── decision.py              # clasificador de época (LDA) + SPRT → K
+│   ├── identity.py              # factor de identidad (K + ID) y conjunto de fondo cifrado
+│   ├── biometrics.py            # enrolamiento, plantilla cifrada, similitud B
+│   ├── enrollment.py            # un bloque de enrolamiento (app y CLI)
+│   ├── quality.py               # compuerta de calidad de un bloque
+│   ├── signal_quality.py        # calidad de contacto por varianza
+│   ├── session_schema.py        # esquema de sesión: lectura, validación, reanálisis
+│   ├── data_logger.py           # guarda cada bloque en logs/<sujeto>/S<n>/<bloque>/
+│   ├── study.py                 # protocolo: plan por sesión, avance, incidencias
+│   ├── sync.py                  # medidas de sincronía (tools/measure_sync.py)
+│   ├── monitor_core.py          # fuentes local/LSL, calidad, espectro, ERP en vivo
+│   └── ui/                      # app PyQt6
+│       ├── app.py               # main()
+│       ├── config.py            # configuración desde el .env
+│       ├── main_window.py       # ventana principal y flujo de autenticación
+│       ├── enrollment_flow.py   # enrolamiento biométrico (varios bloques)
+│       ├── workers.py           # hilos de un bloque de estímulos
+│       ├── screens/             # inicio, estímulos, resultado, elección de contraseña
+│       ├── widgets.py, theme.py, stimuli.py
+│       ├── monitor.py           # Signal Monitor (también solo: python -m neurolock.ui.monitor)
+│       └── erp_viewer.py        # gráfica del ERP
+├── analysis/
+│   ├── run_study.py             # análisis completo en un comando (o ensayo con --simulate)
+│   ├── evaluate.py              # S1 → S2/S3: FRR, FAR T1/T2, H1, H2, bootstrap
+│   ├── figures.py               # figuras del artículo
+│   ├── simulate_cohort.py       # cohorte simulada con el protocolo
+│   ├── scenarios.py             # escenarios pesimistas y tamaño de muestra
+│   ├── identity_experiment.py   # variantes del factor de identidad (§9.1 del plan)
+│   └── calibrate_mock_noise.py  # escala de ruido del simulador desde EEG real
+├── tools/
+│   ├── study_console.py         # consola del experimentador
+│   ├── enroll.py                # enrolamiento biométrico por consola
+│   ├── build_background.py      # conjunto de fondo del factor de identidad
+│   ├── measure_sync.py          # medición de sincronía (sesión técnica)
+│   ├── debug_viewer/            # visor de sesiones grabadas: python tools/debug_viewer <sesión>
+│   ├── lsl_sender.py            # emisor LSL (modo dos máquinas)
+│   └── lsl_monitor.py           # monitor de consola (--source mock|lsl|real)
+├── tests/                       # pytest (la interfaz, sin pantalla)
+├── assets/                      # logo y fuentes (imágenes 00–19.png opcionales)
+├── docs/                        # plan de análisis, protocolo, seguridad, diseño
+├── data/                        # plantillas, fondo y datasets (fuera de git)
+└── logs/                        # sesiones grabadas (fuera de git)
 ```
 
 ---
@@ -175,7 +195,7 @@ tpl = enroll([enrollment_block(d) for d in s1_dirs], "P01", targets).template
 reanalyze("logs/<id>", template=tpl)                           # K and B
 ```
 
-`markers.csv` reveals the password images: `logs/` is sensitive and git-ignored. Inspect a session with `python tools/debug_viewer.py logs/<id>`.
+`markers.csv` reveals the password images: `logs/` is sensitive and git-ignored. Inspect a session with `python tools/debug_viewer logs/<subject>/S<n>/<block>`.
 
 ---
 

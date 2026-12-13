@@ -56,6 +56,7 @@ from neurolock.session_schema import (  # noqa: E402
     recorded_with_headset,
 )
 from neurolock.signal_processing import AuthenticationPipeline  # noqa: E402
+from neurolock.stimulus_runner import STIMULUS_PERIOD_S  # noqa: E402
 
 logger = logging.getLogger("evaluate")
 
@@ -193,7 +194,7 @@ def _truncated(b: AuthBlock, reps: int) -> AuthenticationPipeline:
 
 
 def score_attempts(blocks: list[AuthBlock], templates: dict, reps: Optional[int] = None,
-                   soa_s: float = 0.575, identity: Optional[IdentityProvider] = None) -> list[dict]:
+                   soa_s: float = STIMULUS_PERIOD_S, identity: Optional[IdentityProvider] = None) -> list[dict]:
     rows = []
     for b in blocks:
         base = b.pipe if reps is None else _truncated(b, reps)

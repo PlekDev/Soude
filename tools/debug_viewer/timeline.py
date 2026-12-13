@@ -9,6 +9,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen
 from PyQt6.QtWidgets import QSizePolicy, QWidget
 
+from neurolock.stimulus_runner import STIMULUS_PERIOD_S
 from tools.debug_viewer.model import SessionData
 from tools.debug_viewer.style import C
 
@@ -104,8 +105,7 @@ class TimelineWidget(QWidget):
         painter.fillRect(0, isi_y - 4, w, 20, QColor(C.BG_CARD))
 
         # Expected ISI line
-        SOA_S, BLANK_S = 0.500, 0.075
-        expected_isi = SOA_S + BLANK_S   # 575 ms
+        expected_isi = STIMULUS_PERIOD_S   # 575 ms
         painter.setFont(QFont("Share Tech Mono", 7))
         painter.setPen(QPen(QColor(C.ACCENT), 1, Qt.PenStyle.DashLine))
         # (no horizontal line — too cluttered; just label the expected value)

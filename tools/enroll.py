@@ -32,7 +32,8 @@ from neurolock.biometrics import (  # noqa: E402
 from neurolock.devices import MockUnicorn  # noqa: E402
 from neurolock.brain_engine import BrainEngine  # noqa: E402
 from neurolock.data_logger import SessionLogger  # noqa: E402
-from neurolock.enrollment import IMAGE_COUNT, run_enrollment_block  # noqa: E402
+from neurolock.enrollment import run_enrollment_block  # noqa: E402
+from neurolock.stimulus_runner import TOTAL_IMAGES  # noqa: E402
 from neurolock.identity import background_from_env  # noqa: E402
 from neurolock.session_schema import is_valid_pseudonym  # noqa: E402
 from neurolock.study import ENROLL_BLOCKS as PROTOCOL_ENROLL_BLOCKS  # noqa: E402
@@ -80,7 +81,7 @@ def main() -> int:
     if not is_valid_pseudonym(args.subject):
         print("ERROR: --subject debe ser un pseudónimo (letras, dígitos, '-', '_')", file=sys.stderr)
         return 2
-    if any(t < 0 or t >= IMAGE_COUNT for t in args.targets) or len(set(args.targets)) != 3:
+    if any(t < 0 or t >= TOTAL_IMAGES for t in args.targets) or len(set(args.targets)) != 3:
         print("ERROR: --targets deben ser 3 IDs distintos entre 0 y 19", file=sys.stderr)
         return 2
 

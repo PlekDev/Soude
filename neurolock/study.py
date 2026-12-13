@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Optional, Sequence
 
 from neurolock.session_schema import find_sessions, utc_now
+from neurolock.stimulus_runner import TOTAL_IMAGES
 
 # Protocolo (†: confirmar antes del envío al comité).  ENROLL_BLOCKS is the
 # single source for the app, tools/enroll.py and the simulator.
@@ -38,7 +39,6 @@ PROTOCOL: dict[int, dict[str, int]] = {
 }
 MIN_GAP = timedelta(hours=24)
 MAX_GAP = timedelta(days=14)
-N_IMAGES = 20
 
 
 def _session_dir(root: Path, subject: str, session: int) -> Path:
@@ -90,7 +90,7 @@ def get_plan(root: str | Path, subject: str, session: int,
         if rng.random() < 0.5:
             if password_ids is None:
                 raise ValueError("password_ids needed to draw the naive-impostor symbols")
-            others = [i for i in range(N_IMAGES) if i not in set(password_ids)]
+            others = [i for i in range(TOTAL_IMAGES) if i not in set(password_ids)]
             plan.naive_condition, plan.naive_symbols = "other3", sorted(rng.sample(others, 3))
         else:
             plan.naive_condition = "none"

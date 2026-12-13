@@ -57,11 +57,11 @@ from neurolock.hardware import SAMPLE_RATE, UnicornDataPacket  # noqa: E402
 from neurolock.data_logger import SessionLogger  # noqa: E402
 from neurolock.quality import expected_markers  # noqa: E402
 from neurolock.signal_processing import AuthenticationPipeline  # noqa: E402
-from neurolock.stimulus_runner import ParadigmConfig  # noqa: E402
+from neurolock.stimulus_runner import (  # noqa: E402
+    STIMULUS_PERIOD_S, TOTAL_IMAGES as N_IMAGES, ParadigmConfig,
+)
 
 PASSWORD = [3, 11, 17]                 # contraseña común (plan §4)
-N_IMAGES = 20
-SOA_S = 0.575
 PRE_S = 12                             # señal antes del primer estímulo
 POST_S = 2
 DEFECTS = ("flat_channel", "noise_bursts", "marker_jump")
@@ -157,7 +157,7 @@ def simulate_block(rng, person: Person, st: dict, attended: list[int],
     """Un bloque del paradigma: señal continua + marcadores en un motor falso."""
     ids = stimulus_sequence(rng)
     pre = PRE_S * SAMPLE_RATE
-    n = pre + math.ceil(len(ids) * SOA_S * SAMPLE_RATE) + POST_S * SAMPLE_RATE
+    n = pre + math.ceil(len(ids) * STIMULUS_PERIOD_S * SAMPLE_RATE) + POST_S * SAMPLE_RATE
     mock = MockUnicorn(p300_amplitude_uv=0.0, noise_scale=person.noise_scale * st["noise"])
     mock._rng, mock._t0 = np.random.default_rng(rng.integers(2**63)), -1e9
     chunks = [mock.get_data(250) for _ in range(math.ceil(n / 250))]
@@ -166,7 +166,7 @@ def simulate_block(rng, person: Person, st: dict, attended: list[int],
     imu_g = np.concatenate([c.gyroscope for c in chunks])[:n]
     batt = np.concatenate([c.battery for c in chunks])[:n]
 
-    idx = [pre + round(i * SOA_S * SAMPLE_RATE) for i in range(len(ids))]
+    idx = [pre + round(i * STIMULUS_PERIOD_S * SAMPLE_RATE) for i in range(len(ids))]
     L = int(0.8 * SAMPLE_RATE)
     wave = response(person, st, L)
     for s, img in zip(idx, ids):

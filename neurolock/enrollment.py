@@ -14,9 +14,8 @@ from neurolock.biometrics import EnrollmentBlock
 from neurolock.brain_engine import BrainEngine
 from neurolock.quality import expected_markers
 from neurolock.signal_processing import AuthenticationPipeline, EPOCH_DURATION_S
-from neurolock.stimulus_runner import ParadigmConfig, StimulusRunner
+from neurolock.stimulus_runner import TOTAL_IMAGES, ParadigmConfig, StimulusRunner
 
-IMAGE_COUNT = 20
 
 
 def run_enrollment_block(
@@ -24,7 +23,7 @@ def run_enrollment_block(
     targets: list[int],
     on_show: Optional[Callable[[int, bool], None]] = None,
     on_blank: Optional[Callable[[], None]] = None,
-    total_images: int = IMAGE_COUNT,
+    total_images: int = TOTAL_IMAGES,
     session_logger=None,
 ) -> EnrollmentBlock:
     """Corre un bloque completo del paradigma (bloqueante) y devuelve sus

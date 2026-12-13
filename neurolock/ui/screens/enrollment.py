@@ -6,7 +6,8 @@ from PyQt6.QtCore import QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
-from neurolock.ui.stimuli import IMAGE_COUNT, render_stimulus_pixmap
+from neurolock.stimulus_runner import TOTAL_IMAGES
+from neurolock.ui.stimuli import render_stimulus_pixmap
 from neurolock.ui.theme import Colors
 from neurolock.ui.widgets import GlowButton, NeuralDivider
 
@@ -51,7 +52,7 @@ class EnrollmentScreen(QWidget):
         # ── Image grid ────────────────────────────────────────────────────────
         grid = QGridLayout()
         grid.setSpacing(8)
-        for img_id in range(IMAGE_COUNT):
+        for img_id in range(TOTAL_IMAGES):
             btn = QPushButton(self)
             btn.setFixedSize(self._THUMB, self._THUMB)
             btn.setCheckable(True)

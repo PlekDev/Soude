@@ -24,6 +24,9 @@ TARGET_REPEATS    = 5      # Repetitions per target image
 NONTARGET_REPEATS = 5      # Repetitions per non-target image
 # ↑ Both equal → target rate = 3/20 = 15%  (oddball paradigm requires < 20%)
 # Total events: 3×5 + 17×5 = 100  |  Duration: 100×(0.500+0.075) ≈ 57.5 s  |  Target epochs: 15
+STIMULUS_PERIOD_S = SOA_S + BLANK_S          # onset to onset: 0.575 s
+N_STIMULI = N_TARGETS * TARGET_REPEATS + (TOTAL_IMAGES - N_TARGETS) * NONTARGET_REPEATS
+BLOCK_DURATION_S = N_STIMULI * STIMULUS_PERIOD_S
 
 
 @dataclass

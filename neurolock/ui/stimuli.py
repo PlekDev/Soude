@@ -8,7 +8,6 @@ from PyQt6.QtGui import QColor, QFont, QPainter, QPixmap
 from neurolock.ui.config import ASSETS_DIR
 
 IMAGES_DIR = ASSETS_DIR / "images"
-IMAGE_COUNT = 20   # IDs 0–19
 
 # ══════════════════════════════════════════════════════════════════════════════
 #  STIMULUS CONFIGURATION  — edit this block to change images or password

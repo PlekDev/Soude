@@ -29,7 +29,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from neurolock.biometrics import (  # noqa: E402
     EnrollmentBlock, KEY_ENV_VAR, enroll, key_from_env, save_template,
 )
-from neurolock.brain_engine import BrainEngine, MockUnicorn  # noqa: E402
+from neurolock.devices import MockUnicorn  # noqa: E402
+from neurolock.brain_engine import BrainEngine  # noqa: E402
 from neurolock.data_logger import SessionLogger  # noqa: E402
 from neurolock.enrollment import IMAGE_COUNT, run_enrollment_block  # noqa: E402
 from neurolock.identity import background_from_env  # noqa: E402

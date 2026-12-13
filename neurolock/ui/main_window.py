@@ -8,7 +8,8 @@ from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSlot
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QMainWindow, QMessageBox, QStackedWidget, QVBoxLayout, QWidget
 
-from neurolock.brain_engine import BrainEngine, MockUnicorn
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import BrainEngine
 from neurolock.signal_processing import AuthResult
 from neurolock.signal_quality import ImpedanceChecker
 from neurolock.ui import config

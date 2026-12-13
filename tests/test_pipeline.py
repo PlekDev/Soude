@@ -22,10 +22,9 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
 )
 
-from neurolock.brain_engine import (
-    BrainEngine, MockUnicorn, RingBuffer, UnicornDataPacket,
-    SAMPLE_RATE, N_CHANNELS, P300_CHANNELS, BUFFER_SAMPLES,
-)
+from neurolock.hardware import N_CHANNELS, P300_CHANNELS, SAMPLE_RATE, UnicornDataPacket
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import BrainEngine, BUFFER_SAMPLES, RingBuffer
 from neurolock.filters import build_bandpass_sos, build_notch_sos
 from neurolock.signal_processing import (
     AuthenticationPipeline,

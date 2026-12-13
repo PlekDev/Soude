@@ -32,7 +32,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from neurolock.brain_engine import CHANNEL_NAMES, SAMPLE_RATE
+from neurolock.hardware import CHANNEL_NAMES, SAMPLE_RATE
 
 
 def soa_stats(timestamps: Sequence[float], nominal_s: float) -> dict:

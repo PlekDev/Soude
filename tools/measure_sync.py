@@ -36,7 +36,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock import sync  # noqa: E402
-from neurolock.brain_engine import BrainEngine, MockUnicorn, SAMPLE_RATE  # noqa: E402
+from neurolock.hardware import SAMPLE_RATE  # noqa: E402
+from neurolock.devices import MockUnicorn  # noqa: E402
+from neurolock.brain_engine import BrainEngine  # noqa: E402
 from neurolock.data_logger import LOG_DIR  # noqa: E402
 from neurolock.quality import RATE_TOL, SYNC_TOL_S  # noqa: E402
 from neurolock.stimulus_runner import BLANK_S, SOA_S, _precise_wait_until  # noqa: E402

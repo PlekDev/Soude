@@ -240,7 +240,7 @@ Simulated participants differ in P300 latency, width, amplitude, topography, an 
 | `neurolock/signal_processing.py` | `EPOCH_DURATION_S` | 0.800 s | Post-stimulus window |
 | `neurolock/stimulus_runner.py` | `TARGET_REPEATS` | 5 | Repetitions per password image (SNR ∝ √N) |
 | `neurolock/stimulus_runner.py` | `SOA_S` | 0.500 s | Stimulus onset asynchrony |
-| `neurolock/brain_engine.py` | `SAMPLE_RATE` | 250 Hz | Unicorn native rate — do not change |
+| `neurolock/hardware.py` | `SAMPLE_RATE` | 250 Hz | Unicorn native rate — do not change |
 | `neurolock/brain_engine.py` | `BUFFER_SECONDS` | 120 s | Ring buffer span |
 
 ---

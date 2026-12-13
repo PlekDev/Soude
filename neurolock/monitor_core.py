@@ -31,7 +31,7 @@ from typing import Optional
 import numpy as np
 from scipy.signal import butter, iirnotch, sosfiltfilt, tf2sos, welch
 
-from neurolock.brain_engine import CHANNEL_NAMES, N_CHANNELS, P300_CHANNELS, SAMPLE_RATE
+from neurolock.hardware import CHANNEL_NAMES, N_CHANNELS, P300_CHANNELS, SAMPLE_RATE
 
 logger = logging.getLogger(__name__)
 

@@ -8,7 +8,7 @@ import logging
 
 import numpy as np
 
-from neurolock.brain_engine import N_CHANNELS, CHANNEL_NAMES
+from neurolock.hardware import CHANNEL_NAMES, N_CHANNELS
 
 logger = logging.getLogger(__name__)
 

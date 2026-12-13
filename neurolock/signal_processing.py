@@ -13,13 +13,8 @@ import numpy as np
 from scipy.signal import sosfiltfilt, sosfilt_zi, sosfilt
 from neurolock.filters import build_p300_chain
 
-from neurolock.brain_engine import (
-    SAMPLE_RATE,
-    N_CHANNELS,
-    P300_CHANNELS,
-    BrainEngine,
-    StimulusMarker,
-)
+from neurolock.hardware import N_CHANNELS, P300_CHANNELS, SAMPLE_RATE
+from neurolock.brain_engine import BrainEngine, StimulusMarker
 from neurolock.quality import (
     MAX_REJECTED_FRACTION, MIN_EPOCHS_PER_CLASS as MIN_EPOCHS,  # noqa: F401 (re-export)
     OK as QUALITY_OK, assess as assess_quality,

@@ -21,7 +21,8 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from neurolock.brain_engine import BrainEngine, MockUnicorn
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import BrainEngine
 
 
 def main() -> None:

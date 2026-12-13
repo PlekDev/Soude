@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 
-from neurolock.brain_engine import N_CHANNELS, SAMPLE_RATE
+from neurolock.hardware import N_CHANNELS, SAMPLE_RATE
 from neurolock.decision import (
     ACCEPT, EpochClassifier, FEATURE_WINDOW_SAMPLES, SPRTConfig, extract_features, run_sprt,
 )

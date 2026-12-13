@@ -39,7 +39,7 @@ import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 
-from neurolock.brain_engine import P300_CHANNELS, SAMPLE_RATE  # noqa: E402
+from neurolock.hardware import P300_CHANNELS, SAMPLE_RATE  # noqa: E402
 from neurolock.session_schema import _records, load_session  # noqa: E402
 from neurolock.signal_processing import (  # noqa: E402
     EPOCH_SAMPLES, P300_OFFSET_S, P300_ONSET_S, AuthenticationPipeline,

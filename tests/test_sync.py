@@ -5,7 +5,9 @@ import numpy as np
 import pytest
 
 from neurolock import sync
-from neurolock.brain_engine import BrainEngine, MockUnicorn, SAMPLE_RATE
+from neurolock.hardware import SAMPLE_RATE
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import BrainEngine
 
 
 def test_soa_and_delay_stats():

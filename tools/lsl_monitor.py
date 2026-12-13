@@ -18,7 +18,9 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from neurolock.brain_engine import BrainEngine, MockUnicorn, CHANNEL_NAMES
+from neurolock.hardware import CHANNEL_NAMES
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import BrainEngine
 
 
 def main() -> None:

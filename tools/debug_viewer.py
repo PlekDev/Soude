@@ -54,7 +54,7 @@ class C:
     NONTARGET = "#ff5252"
 
 # Canonical montage from the acquisition core (single source of truth)
-from neurolock.brain_engine import CHANNEL_NAMES as CH_NAMES, P300_CHANNELS as P300_CH
+from neurolock.hardware import CHANNEL_NAMES as CH_NAMES, P300_CHANNELS as P300_CH
 CH_COLORS  = ["#00e5ff","#7c4dff","#00e676","#ff5252",
               "#ffab40","#ea80fc","#40c4ff","#b2ff59"]
 SAMPLE_RATE = 250

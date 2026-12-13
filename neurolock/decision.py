@@ -48,7 +48,7 @@ from typing import Iterable, Sequence
 
 import numpy as np
 
-from neurolock.brain_engine import SAMPLE_RATE
+from neurolock.hardware import SAMPLE_RATE
 
 # ── Features ──────────────────────────────────────────────────────────────────
 FEATURE_WINDOW_S = 0.050

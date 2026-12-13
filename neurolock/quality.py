@@ -81,7 +81,7 @@ def channel_stats(raws: list[np.ndarray]) -> list[dict]:
     """Estado por canal a partir de las ventanas crudas del bloque (mediana
     sobre ventanas: un artefacto aislado no marca el canal, uno persistente sí)."""
     from scipy.signal import detrend
-    from neurolock.brain_engine import CHANNEL_NAMES
+    from neurolock.hardware import CHANNEL_NAMES
     from neurolock.signal_processing import filter_epoch
     if not raws:
         return [{"channel": c, "state": "UNKNOWN", "sigma_raw_uv": None,
@@ -122,7 +122,7 @@ def sync_check(buffer_index: np.ndarray, timestamp: np.ndarray) -> dict:
 def assess(records: list[dict], expected: Optional[int] = None) -> QualityReport:
     """records: uno por estímulo, en orden, con ``is_target``, ``valid``,
     ``raw`` (o None) y, si se conocen, ``buffer_index`` / ``timestamp``."""
-    from neurolock.brain_engine import SAMPLE_RATE
+    from neurolock.hardware import SAMPLE_RATE
     abort, retry = [], []
     n = len(records)
 

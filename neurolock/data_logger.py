@@ -204,7 +204,7 @@ class SessionLogger:
         """Calidad por canal en los segundos previos al primer estímulo
         (informativa: la compuerta usa las ventanas del propio bloque)."""
         from neurolock.monitor_core import channel_quality
-        from neurolock.brain_engine import CHANNEL_NAMES, SAMPLE_RATE
+        from neurolock.hardware import CHANNEL_NAMES, SAMPLE_RATE
         empty = [{"channel": c, "state": "UNKNOWN", "sigma_uv": None} for c in CHANNEL_NAMES]
         if engine is None or not records or "marker" not in records[0]:
             return empty
@@ -244,7 +244,8 @@ class SessionLogger:
     def _write_continuous(self, engine, records) -> Optional[dict]:
         """Señal continua del bloque (revisión de calidad, otros análisis).
         Mismo índice de muestra que markers.csv (buffer_index)."""
-        from neurolock.brain_engine import BUFFER_SAMPLES, CHANNEL_NAMES, SAMPLE_RATE
+        from neurolock.hardware import CHANNEL_NAMES, SAMPLE_RATE
+        from neurolock.brain_engine import BUFFER_SAMPLES
         from neurolock.signal_processing import EPOCH_SAMPLES
         idx = [r["marker"].buffer_index for r in records if r.get("marker") is not None]
         if engine is None or not idx:

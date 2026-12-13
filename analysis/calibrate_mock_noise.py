@@ -31,7 +31,8 @@ logging.disable(logging.WARNING)
 
 import numpy as np  # noqa: E402
 
-from neurolock.brain_engine import MockUnicorn, P300_CHANNELS, SAMPLE_RATE  # noqa: E402
+from neurolock.hardware import P300_CHANNELS, SAMPLE_RATE  # noqa: E402
+from neurolock.devices import MockUnicorn  # noqa: E402
 from neurolock.signal_processing import EPOCH_SAMPLES, filter_epoch  # noqa: E402
 
 EDGE = 25   # muestras descartadas en cada extremo (transitorio del filtro)
@@ -113,7 +114,7 @@ def main() -> int:
     print(f"Real EEG:   1–10 Hz σ (Cz/Pz/Oz) = {real:.2f} µV   ({len(windows)} windows)")
     print(f"Simulator:  {sim:.2f} µV with noise_scale={current}")
     print(f"→ equivalent noise_scale ≈ {current * real / sim:.2f}  "
-          f"(set MockUnicorn._NOISE_SCALE in neurolock/brain_engine.py)")
+          f"(set MockUnicorn._NOISE_SCALE in neurolock/devices.py)")
     return 0
 
 

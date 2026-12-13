@@ -76,7 +76,7 @@ def software_info() -> dict:
 
 def processing_params() -> dict:
     """Parámetros de procesamiento vigentes (se guardan y se comparan al reanalizar)."""
-    from neurolock.brain_engine import CHANNEL_NAMES, P300_CHANNELS, SAMPLE_RATE
+    from neurolock.hardware import CHANNEL_NAMES, P300_CHANNELS, SAMPLE_RATE
     from neurolock import signal_processing as sp
     return {
         "sample_rate": SAMPLE_RATE,

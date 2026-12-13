@@ -6,7 +6,9 @@ import time
 import numpy as np
 import pytest
 
-from neurolock.brain_engine import BrainEngine, MockUnicorn, SAMPLE_RATE, N_CHANNELS
+from neurolock.hardware import N_CHANNELS, SAMPLE_RATE
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import BrainEngine
 from neurolock.monitor_core import (
     ERPAccumulator, LocalSource, QUALITY_FLAT, QUALITY_LINE, QUALITY_NOISY, QUALITY_OK,
     _SampleRing, channel_quality, decode_marker, encode_marker, filter_for_display, spectrum,
@@ -192,7 +194,8 @@ def test_recorder_counts_lost_samples_instead_of_inventing(tmp_path):
 
 def test_recorder_with_local_engine(tmp_path):
     import time
-    from neurolock.brain_engine import BrainEngine, MockUnicorn
+    from neurolock.devices import MockUnicorn
+    from neurolock.brain_engine import BrainEngine
     from neurolock.monitor_core import LocalSource, SignalRecorder
     engine = BrainEngine(device=MockUnicorn())
     engine.start()

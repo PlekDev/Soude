@@ -7,7 +7,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "analysis"))
 from calibrate_mock_noise import band_sigma, simulated_sigma, split_windows  # noqa: E402
 
-from neurolock.brain_engine import MockUnicorn, SAMPLE_RATE  # noqa: E402
+from neurolock.hardware import SAMPLE_RATE  # noqa: E402
+from neurolock.devices import MockUnicorn  # noqa: E402
 
 
 def test_recovers_known_scale():

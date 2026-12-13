@@ -7,7 +7,7 @@ regla correcta; una sesión limpia (con el jitter normal del marcado) pasa.
 import numpy as np
 import pytest
 
-from neurolock.brain_engine import SAMPLE_RATE
+from neurolock.hardware import SAMPLE_RATE
 from neurolock.data_logger import SessionLogger
 from neurolock.quality import ABORT, OK, RETRY, assess
 from neurolock.session_schema import enrollment_block, load_session, reanalyze, reassess

@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.signal import butter, iirnotch, tf2sos
 
-from neurolock.brain_engine import SAMPLE_RATE
+from neurolock.hardware import SAMPLE_RATE
 
 # Filtros individuales
 

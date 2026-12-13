@@ -2,7 +2,9 @@
 registros por estímulo con la ventana cruda, como los produce el pipeline."""
 import numpy as np
 
-from neurolock.brain_engine import MockUnicorn, SAMPLE_RATE, StimulusMarker
+from neurolock.hardware import SAMPLE_RATE
+from neurolock.devices import MockUnicorn
+from neurolock.brain_engine import StimulusMarker
 from neurolock.signal_processing import BASELINE_SAMPLES, EPOCH_SAMPLES
 
 TARGETS = [3, 11, 17]

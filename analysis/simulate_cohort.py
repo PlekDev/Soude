@@ -51,9 +51,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from neurolock.study import ENROLL_BLOCKS  # noqa: E402
 from neurolock.biometrics import EnrollmentBlock, enroll  # noqa: E402
-from neurolock.brain_engine import (  # noqa: E402
-    MockUnicorn, RingBuffer, SAMPLE_RATE, StimulusMarker, UnicornDataPacket,
-)
+from neurolock.brain_engine import RingBuffer, StimulusMarker  # noqa: E402
+from neurolock.devices import MockUnicorn  # noqa: E402
+from neurolock.hardware import SAMPLE_RATE, UnicornDataPacket  # noqa: E402
 from neurolock.data_logger import SessionLogger  # noqa: E402
 from neurolock.quality import expected_markers  # noqa: E402
 from neurolock.signal_processing import AuthenticationPipeline  # noqa: E402

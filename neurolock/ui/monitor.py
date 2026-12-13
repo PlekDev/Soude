@@ -36,7 +36,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from neurolock.brain_engine import CHANNEL_NAMES, N_CHANNELS, SAMPLE_RATE
+from neurolock.hardware import CHANNEL_NAMES, N_CHANNELS, SAMPLE_RATE
 from neurolock.monitor_core import (
     BANDPASS_PRESETS,
     NOTCH_PRESETS,

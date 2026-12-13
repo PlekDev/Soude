@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from neurolock.brain_engine import CHANNEL_NAMES
+from neurolock.hardware import CHANNEL_NAMES
 from neurolock.ui.config import ASSETS_DIR
 from neurolock.ui.stimuli import STIMULUS_CATALOG
 from neurolock.ui.theme import Colors

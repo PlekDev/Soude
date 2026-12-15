@@ -11,12 +11,9 @@ venv/
 # Datos generados en runtime (regenerables, no van al repo)
 logs/
 data/
+results/
 *.pkl
 *.npz
-Fase2/*.csv
-Fase2/Fase2/
-Simulation/*.csv
-ml/*.csv
 
 # Editor / SO
 .vscode/
